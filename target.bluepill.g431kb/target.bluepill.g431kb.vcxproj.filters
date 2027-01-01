@@ -91,9 +91,6 @@
     <ClInclude Include="platform.h">
       <Filter>Header files\Platform</Filter>
     </ClInclude>
-    <ClInclude Include="..\Firmware.shared\platform-defs.h">
-      <Filter>Header files\Platform</Filter>
-    </ClInclude>
     <ClInclude Include="..\Firmware.shared\stdproj.h">
       <Filter>Header files\Platform</Filter>
     </ClInclude>

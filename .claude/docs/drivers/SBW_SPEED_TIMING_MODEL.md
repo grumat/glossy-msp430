@@ -189,11 +189,10 @@ Following the `WaveJtag.h` precedent (two sibling classes `Generator` / `Generat
 no shared `bool` switch), the `kSeparateDirDma` template parameter is replaced by two classes:
 
 - **`TimSbwSTLink`** (active) — single-pin PB14 path: separate full-CRH direction DMA, the
-  read-back on PB12. The shipped early-write implementation, and the **only** live SBW
-  instantiation (`SbwDev.tim.cpp`, STLinkV2; bluepill is `OPT_SBW_IMPL_OFF`, g431 builds no SBW).
-- **`TimSbw`** (placeholder) — buffered/mux ("bluepill direction-switch") path. Reduced to a
-  documented stub (`static_assert` fires only on instantiation) pending a fresh redesign; the
-  legacy folded-BSRR code is recoverable from git history.
+  read-back on PB12. The shipped early-write implementation, and the SBW
+  instantiation of the single-pin board (`SbwDev.tim.cpp`, STLinkV2; bluepill uses `TimSbw`, g431 builds no SBW).
+- **`TimSbw`** — buffered path: data and direction are folded into one BSRR word and the bus is
+  read on a separate pin. Compiled for the bluepill, not validated on hardware. Superseded code is in git history.
 
 The split (replacing the `kSeparateDirDma` template `bool`) is a pure refactor preserving the
 early-write behavior, compile-checked in VS.

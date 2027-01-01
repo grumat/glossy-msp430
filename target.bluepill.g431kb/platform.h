@@ -14,21 +14,20 @@ wiring is shared with `target.bluepill`: see Firmware.shared/config/JigaBoard.h.
 using namespace Bmt;
 using namespace Bmt::Gpio;
 
-#include "platform-defs.h"
 #include "config/BoardConfig.h"
 #include "config/JigaBoard.h"
 
 // Board settings (startup mode, GDB port, diagnostics) are in `struct Board` at the
 // end of this file.
 
-/// SBW (Spy-Bi-Wire) transport selection. JTAG is always compiled in; only one of
+/// Compiles the SBW (Spy-Bi-Wire) driver in (1) or out (0); must match Board::Sbw. It is a
+/// macro because it excludes whole source files. JTAG is always compiled in; only one of
 /// the two can be active at runtime (they share TIM1 + GPIO + DMA channels).
 /// TapMcu::Open() picks one and calls exactly one driver's Init(), which then claims
-/// every shared resource it needs. Set to OPT_SBW_IMPL_OFF to compile SBW out entirely.
-/// See .claude/docs/drivers/TIM_SBW_DRIVER.md.
+/// every shared resource it needs. See .claude/docs/drivers/TIM_SBW_DRIVER.md.
 ///
-/// OFF: Board::Sbw is not described for the G431 yet.
-#define OPT_SBW_IMPLEMENTATION			OPT_SBW_IMPL_OFF
+/// 0: Board::Sbw is not described for the G431 yet.
+#define BOARD_HAS_SBW		0
 
 
 

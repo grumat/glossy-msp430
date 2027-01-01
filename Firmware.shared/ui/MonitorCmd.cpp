@@ -368,9 +368,8 @@ int MonitorCmd::Version(Parser &)
 	MonitorStream strm;
 	strm << "Glossy MSP430 " GLOSSY_FW_VERSION "\n";
 	strm << "transports: JTAG";
-#if OPT_INCLUDE_SBW_TIM_
-	strm << " SBW";
-#endif
+	if constexpr (Board::Sbw::kFitted)
+		strm << " SBW";
 	strm << "\nactive transport: "
 		<< (gTapMcu.GetTransport() == TapMcu::Transport::kSbw ? "SBW" : "JTAG")
 		<< "\n";

@@ -87,18 +87,17 @@ on either transport without rewriting protocol code.
   (`OnEnterTap`, `OnInstrLoad`, `OnTclk`, `OnData16`, `OnReadJmbOut`,
   `OnWriteJmbIn16`). Currently `OnEnterTap()` is a TODO stub.
 - `Firmware.shared/drivers/SbwDev.tim.cpp` — backend-specific stubs guarded
-  by `OPT_INCLUDE_SBW_TIM_`. All `OnXxx` methods are empty placeholders.
+  by `BOARD_HAS_SBW`. All `OnXxx` methods are empty placeholders.
 - Project files updated: `Firmware.shared.vcxitems(.filters)` and all four
   `target.*/target.*.vcxproj(.filters)` reference the new TUs.
 
 ### Scope of this issue
 
-- [x] Define `OPT_INCLUDE_SBW_TIM_`, `OPT_SBW_IMPLEMENTATION`,
-      `OPT_SBW_BUFFER_CNT_` in `platform-defs.h` and per-target `platform.h`.
+- [x] Select the driver per target (`BOARD_HAS_SBW` and `Board::Sbw` in `platform.h`).
 - [x] Implement `SbwDev::OnEnterTap()` per slau320 SBW entry sequence.
 - [x] Wire `JtagPending<T>` plumbing (drain-previous-frame on each new shift).
 - [x] Verify the class compiles against `ITapInterface` (STLinkV2 build clean;
-      Bluepill contract present; G431/Nucleo carry `OPT_SBW_IMPL_OFF`).
+      Bluepill contract present; the G431 has `BOARD_HAS_SBW` 0).
 
 ### Out of scope
 
@@ -237,9 +236,9 @@ Blocks: #2
 
 > **PARTIAL (2026-05-25) — keep open.** `TapMcu::Open()` already dispatches to one
 > of `jtag_device`/`sbw_device` and calls exactly one `OnOpen()`; both `Init()`s
-> are sovereign. But selection is the **temporary compile-time flag**
-> `OPT_HARD_SELECT_SBW_TMP` — the intended runtime mechanism (GDB `qRcmd`/monitor)
-> is not yet decided/implemented. That decision is what remains.
+> are sovereign. The `jtag_scan` and `sbw_scan` monitor commands select the transport at run
+> time; `Features::fDefaultSbw` sets the one active at power-up. The protocol-switching
+> documentation is what remains.
 
 **Title:** SBW: wire mode selection into `TapMcu::Open()`
 
@@ -273,9 +272,7 @@ hand-off).
 
 ### Tasks
 
-- [ ] Decide mode-selection mechanism (GDB command? probe-side autodetect?
-      compile-time per target?). **← the remaining work** (temp flag
-      `OPT_HARD_SELECT_SBW_TMP` is in place as a stopgap).
+- [x] Mode selection: the `jtag_scan` and `sbw_scan` monitor commands.
 - [x] Add the dispatch in `TapMcu::Open()` (selects one ITapInterface, one OnOpen).
 - [x] Audit `JtagDev::Init()` and `SbwDev::Init()` for sovereignty.
 - [ ] Document the close/reopen requirement for protocol switching in

@@ -69,7 +69,7 @@ Here we summarize a typical signal path, which repeat eight times along the circ
 | JTAG data/clock | SPI1 | PA5 (TCK), PA6 (TDO), PA7 (TDI) |
 | JTAG TMS | TIM1_CH2 | PA9 |
 | JTAG CTRL | GPIO | PA0 (TEST), PA1 (RST) |
-| TCLK generation | SPI (`OPT_JTCLK_IMPL_SPI`) | on SPI1 pins |
+| TCLK generation | SPI | on SPI1 pins |
 | SBW data/clock | t.b.d. | PA5 (TCK), PA6 (TDO), PA7 (TDI) |
 | Target voltage (DAC) | DAC1_OUT1 | PA4 |
 | Target voltage (PWM) | TIM4_CH4 | PB9 |

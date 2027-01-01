@@ -166,7 +166,6 @@
     <ClInclude Include="..\Firmware.shared\drivers\TapMcu.h" />
     <ClInclude Include="..\Firmware.shared\drivers\TargetPower.h" />
     <ClInclude Include="..\Firmware.shared\drivers\TapPlayer.h" />
-    <ClInclude Include="..\Firmware.shared\platform-defs.h" />
     <ClInclude Include="..\Firmware.shared\res\EmbeddedResources.h" />
     <ClInclude Include="..\Firmware.shared\stdproj.h" />
     <ClInclude Include="..\Firmware.shared\ui\CmdDb.h" />

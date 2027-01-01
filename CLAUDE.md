@@ -78,7 +78,7 @@ dotnet run --project UnitTest/UnitTest.csproj
    - `Board::kGdbUsart`: the GDB serial port
    - `Board::Jtag`: timer, SPI, DMA trigger and speed grades of JTAG; `Board::Sbw`: the same for Spy-Bi-Wire, or `NotFitted`. `ValidateBoard()` rejects DMA channel clashes
    - `Board::Sense`, `Board::Drive`, `Board::DmaProbe`: subsystem wiring, or `NotFitted`
-   - `OPT_SBW_IMPLEMENTATION` (`OPT_SBW_IMPL_OFF` or `OPT_SBW_IMPL_TIM`, in `platform-defs.h`) is still a macro, because it excludes whole source files
+   - `BOARD_HAS_SBW` (0 or 1) is a macro, because it excludes whole source files; it must match `Board::Sbw`
 
 ## Code Conventions
 

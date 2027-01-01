@@ -1,6 +1,6 @@
 #include "stdproj.h"
 
-#if OPT_INCLUDE_SBW_TIM_
+#if BOARD_HAS_SBW
 
 #include "SbwDev.h"
 
@@ -221,4 +221,4 @@ bool SbwDev::OnWriteJmbIn16(uint16_t dataX)
 	return true;
 }
 
-#endif // OPT_INCLUDE_SBW_TIM_
+#endif // BOARD_HAS_SBW

@@ -1,7 +1,7 @@
 # Missing Features for a Standalone GDB Server
 
 Gap list to reach Black-Magic-Probe parity for MSP430. Compiled from
-`README.md` status flags, in-tree TODOs, `platform-defs.h`, and the
+`README.md` status flags, in-tree TODOs, and the
 `Firmware.shared/docs/` notes. Update in place as items land.
 
 Each bullet carries its GitHub issue number (e.g. **#21**). Close the

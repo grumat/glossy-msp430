@@ -108,17 +108,9 @@ JtagDev (Hardware-specific implementations)
 
 ### 4.3 Hardware Configurations
 
-Configured via `Firmware.shared/platform-defs.h`:
-
-```c
-// JTAG Implementation (choose one)
-#define OPT_JTAG_IMPLEMENTATION OPT_JTAG_IMPL_TIM_DMA  // Fastest
-#define OPT_JTAG_IMPLEMENTATION OPT_JTAG_IMPL_SPI_DMA  // Alternative
-#define OPT_JTAG_IMPLEMENTATION OPT_JTAG_IMPL_SPI      // Basic
-
-// TCLK Implementation  
-#define OPT_JTAG_TCLK_IMPLEMENTATION OPT_JTCLK_IMPL_TIM_DMA
-```
+Each `target.*/platform.h` describes its board in `struct Board`; the types are in
+`Firmware.shared/config/BoardConfig.h`. JTAG has one implementation (SPI plus a timer, see
+`.claude/docs/drivers/DTRIG_JTAG_DRIVER.md`), which also generates TCLK.
 
 ## 5. JTAG Instructions and Registers
 
@@ -519,12 +511,15 @@ void ProgramFlash(address_t addr, const uint16_t *data, uint32_t count) {
 
 Configure target-specific settings in `platform.h`:
 
-```c
-// Target.bluepill/platform.h example
-#define OPT_JTAG_IMPLEMENTATION      OPT_JTAG_IMPL_TIM_DMA
-#define OPT_JTAG_TCLK_IMPLEMENTATION OPT_JTCLK_IMPL_TIM_DMA  
-#define OPT_JTAG_SPEED_GRADE         5  // Highest speed
-#define OPT_JTAG_USE_SBW             0  // 4-wire JTAG
+```cpp
+// target.bluepill/platform.h (excerpt)
+#define BOARD_HAS_SBW		1
+
+struct Board
+{
+	struct Jtag : JigaJtag { /* speed grades, DMA trigger */ };
+	struct Sbw : JigaSbw { /* speed grades, DMA triggers */ };
+};
 ```
 
 ### 14.2 Pin Mapping

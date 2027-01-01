@@ -4,12 +4,10 @@
 #include <util/PingPongBuffer.h>
 
 
-#if OPT_INCLUDE_SBW_TIM_
-
 /// Concrete ITapInterface backend for Spy-Bi-Wire (SBW).
 ///
-/// `SbwDev.tim.cpp` is the only translation unit, selected at compile time
-/// by `OPT_SBW_IMPLEMENTATION == OPT_SBW_IMPL_TIM`. Method semantics match
+/// The class is implemented only on boards with `BOARD_HAS_SBW`, in `SbwDev.cpp` and
+/// `SbwDev.tim.cpp` (the transport). Method semantics match
 /// the `ITapInterface` contract; the comments below only document
 /// backend-specific behaviour worth knowing at the call site. See
 /// ITapInterface for the per-method protocol description.
@@ -127,5 +125,3 @@ private:
 	/// Called at the end of OnConnectJtag(). See SBW_SPEED_TIMING_MODEL.md.
 	[[noreturn]] void DoTdoSettleSweep();
 };
-
-#endif // OPT_INCLUDE_SBW_TIM_

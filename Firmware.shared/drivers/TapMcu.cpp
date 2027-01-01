@@ -13,7 +13,7 @@
 using namespace ChipInfoDB;
 
 JtagDev gJtagDevice;
-#if OPT_INCLUDE_SBW_TIM_
+#if BOARD_HAS_SBW
 SbwDev gSbwDevice;
 #endif
 TapMcu gTapMcu;
@@ -26,10 +26,8 @@ TapDev430Xv2_1377 gMsp430Xv2_1377;
 
 bool TapMcu::SetTransport(Transport t)
 {
-#if !OPT_INCLUDE_SBW_TIM_
-	if (t == Transport::kSbw)
+	if (!Board::Sbw::kFitted && t == Transport::kSbw)
 		return false;		// SBW driver not compiled into this build
-#endif
 	transport_ = t;
 	return true;
 }
@@ -39,7 +37,7 @@ bool TapMcu::SelectActiveDriver()
 {
 	switch (transport_)
 	{
-#if OPT_INCLUDE_SBW_TIM_
+#if BOARD_HAS_SBW
 	case Transport::kSbw:
 		gPlayer.pItf = &gSbwDevice;
 		return true;

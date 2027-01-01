@@ -125,8 +125,8 @@ other way around.
 
 ## Spy-Bi-Wire wiring
 
-SBW is currently compiled out on this target (`OPT_SBW_IMPLEMENTATION =
-OPT_SBW_IMPL_OFF`), but the pin choice is already fixed and **must follow
+SBW is compiled in on this target (`BOARD_HAS_SBW`); the `sbw_scan` monitor command
+selects it. The pin choice is fixed and **must follow
 the [STLink-Adapter](../STLink-Adapter/README.md) wiring**, which maps the
 SBW lines onto the ARM SWD pinout rather than the TI MSP-FET layout:
 

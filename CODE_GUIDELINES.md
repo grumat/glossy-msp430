@@ -125,7 +125,7 @@ private:
 #### Preprocessor Macros
 - **ALL_CAPS** with underscores:
   ```cpp
-  #define OPT_SBW_IMPLEMENTATION OPT_SBW_IMPL_TIM
+  #define BOARD_HAS_SBW 1
   #define MAX_BUFFER_SIZE 1024
   #define DEVICE_FLAG_JTAG 0x01
   ```
@@ -455,23 +455,29 @@ When extending or customizing BMT templates:
 ### 9.1 Error Directives
 - **Concise technical messages**:
   ```cpp
-  #error Missing OPT_JTAG_DMA_ISR definition
+  #error Project requires a C++ compiler
   #error Unsupported chip architecture
   ```
 
 ### 9.2 Preprocessor Organization
-- **Group related definitions** with block comments
 - **Board settings and feature toggles** are `constexpr` members of `Board`, tested with
   `if constexpr` (see `Firmware.shared/config/BoardConfig.h`)
 - **Use `#if`/`#ifdef`** only to exclude whole files or for macros set by the build system
+- **Tie such a macro to the matching `Board` member** with a `static_assert`, which also
+  reports a missing or misspelled definition
 - **Avoid deep nesting** of preprocessor directives
 
 **Example:**
 ```cpp
-// BLOCK: OPT_SBW_IMPLEMENTATION values
-#define OPT_SBW_IMPL_OFF             0
-#define OPT_SBW_IMPL_TIM             5
-// ENDBLOCK: OPT_SBW_IMPLEMENTATION values
+// Whole file: platform.h defines the macro, stdproj.h checks it against the struct
+static_assert(BOARD_HAS_SBW == Board::Sbw::kFitted, "BOARD_HAS_SBW and Board::Sbw disagree");
+#if BOARD_HAS_SBW
+// ... contents of SbwDev.cpp ...
+#endif
+
+// Everything else: plain C++
+if constexpr (Board::Sbw::kFitted)
+	SbwWaitTransfer();
 ```
 
 ### 9.3 Static Assertions

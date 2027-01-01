@@ -48,7 +48,7 @@ public:
 	enum class Transport : uint8_t
 	{
 		kJtag,	//!< 4-wire JTAG (JtagDev)
-		kSbw,	//!< 2-wire Spy-Bi-Wire (SbwDev) — only if OPT_INCLUDE_SBW_TIM_
+		kSbw,	//!< 2-wire Spy-Bi-Wire (SbwDev) — only if Board::Sbw is fitted
 	};
 
 	bool Open();
@@ -56,7 +56,7 @@ public:
 
 	//! Select the transport used by the next Open(). Returns false if the
 	//! requested transport is not compiled into this build (e.g. SBW when
-	//! OPT_INCLUDE_SBW_TIM_ is off). Does not itself (re)open the target.
+	//! Board::Sbw is NotFitted). Does not itself (re)open the target.
 	bool SetTransport(Transport t);
 	Transport GetTransport() const { return transport_; }
 

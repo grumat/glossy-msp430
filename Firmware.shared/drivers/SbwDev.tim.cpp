@@ -1,7 +1,7 @@
 
 #include "stdproj.h"
 
-#if OPT_INCLUDE_SBW_TIM_
+#if BOARD_HAS_SBW
 
 #include "SbwDev.h"
 #include "util/WaveSet.h"
@@ -747,4 +747,4 @@ void SbwDev::OnFlashTclk(uint32_t min_pulses)
 }
 
 
-#endif // OPT_INCLUDE_SBW_TIM_
+#endif // BOARD_HAS_SBW

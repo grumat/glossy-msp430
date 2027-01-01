@@ -184,7 +184,7 @@ Notes:
    shared-bus peripherals. Then individual `Peripheral::Init()` calls only
    do `Setup()` (no more RCC writes), which kills the double-init reset
    hazard entirely.
-5. Step 4 is where `OPT_JTAG_IMPL_TIM_DMA` benefits: the `TIM4`/`TIM3` link
+5. Step 4 is where a timer/DMA JTAG driver benefits: the `TIM4`/`TIM3` link
    set up by `Bridge::Setup()` survives because no later `Init()` pulses
    `APB1RSTR`.
 

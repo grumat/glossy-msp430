@@ -1,6 +1,6 @@
 # Board Configuration in C++ — Plan
 
-Status: phases 0 to 5 are implemented; phase 6 is open. Not yet run on hardware, and not
+Status: all phases are implemented. Not yet run on hardware, and not
 yet built with VisualGDB. The patterns below were prototyped against the
 real bmt headers with the project toolchain (GCC 15.2.1, `gnu++20`) on all three boards.
 
@@ -19,7 +19,7 @@ The simplification comes from three things:
 Macros do not disappear completely: `#if` cannot read a `constexpr` value. One gate stays
 for the SBW source files until the G431 has SBW wiring (see "Limits").
 
-## What hurts today
+## What hurt before
 
 | Problem | Evidence |
 |---|---|
@@ -69,7 +69,7 @@ That replaces the `#ifndef OPT_X / #define OPT_X` blocks in `stdproj.h`.
 
 ### Validation
 
-`stdproj.h` calls `ValidateBoard<Board, kHasSbw>()`. The members of `Board::Jtag` and
+`stdproj.h` calls `ValidateBoard<Board>()`. The members of `Board::Jtag` and
 `Board::Sbw` are listed in the concepts `JtagWiring` and `SbwWiring`. The DMA checks read bmt's
 own request-to-channel map, so they follow the MCU:
 
@@ -88,7 +88,7 @@ The wiring of all three boards passes. Each of these is rejected with its own me
 - an `Sbw` struct with a missing member
 - SBW triggers that share a DMA channel, or that use the channel of the SBWCLK pin
 - speed grades that are not five ascending values
-- SBW enabled by `OPT_SBW_IMPLEMENTATION` while `Board::Sbw` is `NotFitted`
+- a `BOARD_HAS_SBW` that does not match `Board::Sbw`, in both directions
 
 ### Using it in shared code
 
@@ -111,7 +111,7 @@ using TargetPower = TargetPowerT<Board>;
   branch must still compile, so `Board::Sbw::kHz` fails when `Sbw` is `NotFitted`. Code that
   touches an optional subsystem must be a template on the board.
 - **Whole source files still need `#if`.** `SbwDev.cpp` and `SbwDev.tim.cpp` are not templates.
-  Keep one macro, `BOARD_HAS_SBW`, and tie it to the struct with
+  One macro is left, `BOARD_HAS_SBW`, tied to the struct with
   `static_assert(BOARD_HAS_SBW == Board::Sbw::kFitted)`. Drop it once the G431 has SBW wiring.
 - **Code that `#if` used to remove may now be linked.** SBW alone is about 11 KB of flash and
   2 KB of RAM. The Meson build has no `--gc-sections`; adding it cut release flash from 90.9 to
@@ -182,13 +182,15 @@ through the `sync-build-files` skill.
   `SpeedOf<Board::Jtag>(BusSpeed::kFast)` reads a grade; it is 0 for a transport that is not fitted.
 - The direction policies are in `config/DirPolicy_BsrrMux.h` and `config/DirPolicy_FullCrh.h`.
 - The generated instructions are the same as before; only the order of a few symbols changed.
-- `OPT_SBW_IMPLEMENTATION` stays a macro, because it excludes whole source files.
 - SBW on the G431 needs a `Board::Sbw` with speed grades and DMA triggers.
 
-### Phase 6: cleanup
-- Delete `platform-defs.h` and the option section of `stdproj.h`.
-- Update `CLAUDE.md` (Critical Constraints, item 3), `CODE_GUIDELINES.md` section 9 and the docs
-  that mention `OPT_*`.
+### Phase 6: cleanup (done)
+- `platform-defs.h` and the option section of `stdproj.h` are gone. `BOARD_HAS_SBW` in
+  `platform.h` replaces `OPT_SBW_IMPLEMENTATION` and `OPT_INCLUDE_SBW_TIM_`; it guards only the two
+  SBW source files and the driver object. Other code uses `if constexpr (Board::Sbw::kFitted)`.
+- The release images are byte-identical to the ones before this phase.
+- `OPT_GEEGY_APM32F103CB` (ST-Link V2 clone pin, local to its `platform.h`) and
+  `OPT_IMPLEMENT_TEST_DB` stay macros.
 
 ## Verification per phase
 

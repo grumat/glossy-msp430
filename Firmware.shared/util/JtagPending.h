@@ -52,11 +52,9 @@
 /// immediately because the DMA completion latch is already cleared).
 extern void JtagWaitTransfer();
 
-/// Defined by the active `SbwDev.<variant>.cpp` when SBW is compiled in.
-/// Polls the SBW IDR sample DMA TC flag for the in-flight shift.
-#if OPT_INCLUDE_SBW_TIM_
+/// Polls the SBW IDR sample DMA TC flag for the in-flight shift. Defined in
+/// `SbwDev.tim.cpp`, only when the board has SBW.
 extern void SbwWaitTransfer();
-#endif
 
 
 /// Drain whichever transport actually has a frame in flight. JTAG and SBW are
@@ -67,9 +65,8 @@ extern void SbwWaitTransfer();
 /// time: GetResult would then read a half-filled sample buffer.
 ALWAYS_INLINE void TapWaitTransfer()
 {
-#if OPT_INCLUDE_SBW_TIM_
-	SbwWaitTransfer();
-#endif
+	if constexpr (Board::Sbw::kFitted)
+		SbwWaitTransfer();
 	JtagWaitTransfer();
 }
 

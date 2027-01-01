@@ -2,8 +2,8 @@
 
 ## Overview
 
-`dtrig` is the **only supported** JTAG transport (`OPT_JTAG_IMPLEMENTATION == OPT_JTAG_IMPL_DTRIG`
-— the legacy `SPI`/`TIM_DMA` variants were removed, see `.claude/docs/drivers/SPI_VARIANT_REMOVED.md`
+`dtrig` is the **only supported** JTAG transport
+(the legacy `SPI`/`TIM_DMA` variants were removed, see `.claude/docs/drivers/SPI_VARIANT_REMOVED.md`
 and `TIM_VARIANT_REMOVED.md`). It uses SPI1 to generate JTCK/JTDI/JTDO and a single
 advanced timer (TIM1) in **PWM mode** to generate JTMS entirely in hardware — no
 per-bit DMA is involved for TMS at all. SPI and TIM1 are launched together inside a
@@ -248,10 +248,8 @@ split-timebase" fix).
 
 ## Implementation: `JtagDev.dtrig.cpp`
 
-Located at `Firmware.shared/drivers/JtagDev.dtrig.cpp`. Compiled only when
-`OPT_INCLUDE_JTAG_DTRIG_` is defined (set automatically in `stdproj.h` when
-`OPT_JTAG_IMPLEMENTATION == OPT_JTAG_IMPL_DTRIG`, which is the only value that
-exists now).
+Located at `Firmware.shared/drivers/JtagDev.dtrig.cpp`. It is always
+compiled in. The board wiring comes from `Board::Jtag` in `platform.h`.
 
 ### Type Aliases
 
@@ -299,16 +297,12 @@ the TAP is in Run-Test/Idle and TMS=0 on every edge just keeps it there.
 ### Flash TCLK (`OnFlashTclk`) — SPI-waveform variant
 
 MSP430 flash operations need a sustained ~450 kHz JTCLK for thousands of cycles.
-This build uses `OPT_JTCLK_IMPL_SPI` (see `Firmware.shared/util/WaveSet.h`): JTCK
+The SPI generates it (see `Firmware.shared/util/WaveSet.h`): JTCK
 (PA5) is parked GPIO-high (`AcquireSpiClkMuted()`), and a *different* SPI baud
 (`SpiJtmsWave`, `Board::Jtag::kTclkSpi_Hz`) streams a precomputed bit pattern (`gJtmsWave`)
 out of MOSI (PA7 = JTDI, which doubles as JTCLK in Run-Test/Idle) — each JTCLK cycle
-costs 2 SPI bits (one full SCK toggle), since the waveform is literally the SPI
-clock's own toggling reinterpreted as data. This entirely avoids touching TIM2/TIM3
-or `ReleaseDma()`/`SetupDma()` — the older `JtclkWaveGen` (TIM2+TIM3+DMA) approach
-this document previously described is the *other* selectable variant,
-`OPT_JTCLK_IMPL_TIM_DMA` (see `Firmware.shared/platform-defs.h` /
-`OPT_JTAG_TCLK_IMPLEMENTATION` in `CLAUDE.md`), not what's active in the code above.
+takes `Board::Jtag::kTclkBitsPerPeriod` (10) SPI bits. This needs no timer and no change of
+the DMA setup.
 
 ### TDI/TMS Buffer Layout (example: 16-bit DR scan)
 
@@ -379,11 +373,10 @@ TCK rise-to-rise window; ~50% is the safe target.
 |------|------|
 | `Firmware.shared/util/DtrigJtag.h` | Template class: render, start, wait, decode. Its own top-of-file comment is the most detailed/authoritative source on the PWM mechanism. |
 | `Firmware.shared/drivers/JtagDev.dtrig.cpp` | `JtagDev` virtual method implementations, per-grade `cnt_offset` table |
-| `Firmware.shared/util/WaveSet.h` | `SpiJtmsWave`/`gJtmsWave` — the SPI-waveform flash-TCLK generator (`OPT_JTCLK_IMPL_SPI`) |
+| `Firmware.shared/util/WaveSet.h` | `SpiJtmsWave`/`gJtmsWave` — the SPI-waveform flash-TCLK generator |
 | `target.stlinv2/platform.h` | STLinkV2 pin aliases, `Board::Jtag` (TMS on CH2N/PB14) |
 | `Firmware.shared/config/JigaBoard.h` | BluePill (F103 and G431) pin aliases, `JigaJtag` (TMS on CH2/PA9) |
 | `target.bluepill*/platform.h` | `Board::Jtag` (`kTmsReload`, speed grades), clocks |
-| `Firmware.shared/platform-defs.h` | `OPT_JTAG_IMPL_DTRIG`, `OPT_JTCLK_IMPL_SPI`/`OPT_JTCLK_IMPL_TIM_DMA` |
-| `Firmware.shared/stdproj.h` | `OPT_INCLUDE_JTAG_DTRIG_` guard |
+| `Firmware.shared/config/BoardConfig.h` | `JtagWiring` (the members of `Board::Jtag`) and the DMA channel checks |
 | `Firmware.shared/util/JtagFrame.h` | `Scan` and `NumBits` enum classes |
 | `.claude/skills/analyze-jtag-la/SKILL.md` | Recipe for LA-based `cnt_offset` calibration and frame decoding |

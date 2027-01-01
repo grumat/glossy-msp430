@@ -58,7 +58,6 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)config\DirPolicy_BsrrMux.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\DirPolicy_FullCrh.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\JigaBoard.h" />
-    <ClInclude Include="$(MSBuildThisFileDirectory)platform-defs.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)res\EmbeddedResources.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)stdproj.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)ui\CmdDb.h" />

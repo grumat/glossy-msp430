@@ -21,21 +21,9 @@
 // Project settings should select the correct `platform.h` file path
 #include <platform.h>
 
-// SBW transport selection (independent of JTAG; only one of the two is brought
-// up at runtime — see "Init() is sovereign" in TIM_SBW_DRIVER.md).
-#ifndef OPT_SBW_IMPLEMENTATION
-	#define OPT_SBW_IMPLEMENTATION		OPT_SBW_IMPL_OFF
-#endif
-
-#if OPT_SBW_IMPLEMENTATION == OPT_SBW_IMPL_TIM
-	#define OPT_INCLUDE_SBW_TIM_		1
-#endif
-
-#ifndef OPT_INCLUDE_SBW_TIM_
-	#define OPT_INCLUDE_SBW_TIM_		0
-#endif
-
-static_assert(ValidateBoard<Board, OPT_INCLUDE_SBW_TIM_ != 0>());
+static_assert(BOARD_HAS_SBW == Board::Sbw::kFitted,
+	"BOARD_HAS_SBW and Board::Sbw disagree: a board with SBW needs both");
+static_assert(ValidateBoard<Board>());
 
 
 /// A stop watch object

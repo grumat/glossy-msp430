@@ -48,9 +48,8 @@ If you need to revive any of this code, check out:
 - `OPT_JTAG_IMPL_TIM_DMA` and `OPT_JTAG_IMPL_TIM_DMA_SLOW` selectors in `platform-defs.h`
 - All `#if OPT_JTAG_IMPLEMENTATION == OPT_JTAG_IMPL_TIM_DMA*` branches in every `target.*/platform.h`
 - `OPT_INCLUDE_JTAG_TIM_DMA_` plumbing in `Firmware.shared/stdproj.h`
-- `OPT_BUFFER_LAYOUT_TRIPLE` is *kept* in `stdproj.h` for future use (was the
-  TIM_DMA_SLOW carrier for the per-bit TMS AUX buffer); no current variant
-  selects it.
+- `OPT_BUFFER_LAYOUT_TRIPLE` in `stdproj.h` (the TIM_DMA_SLOW carrier for the per-bit TMS AUX
+  buffer)
 
 ## When you would still want this code
 

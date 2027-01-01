@@ -246,21 +246,18 @@ consteval bool ValidateSbw()
 }
 
 
-/// Checks the settings of a board; stdproj.h calls it for the active one.
-/// kHasSbw tells if the SBW driver is compiled in.
-template <typename B, bool kHasSbw>
+/// Checks the settings of a board; stdproj.h calls it for the active one
+template <typename B>
 consteval bool ValidateBoard()
 {
 	constexpr Features f = B::kFeatures;
-	static_assert(kHasSbw || !f.IsSbwStartup(),
+	static_assert(B::Sbw::kFitted || !f.IsSbwStartup(),
 		"this startup mode needs SBW, but the board has no SBW driver");
-	static_assert(kHasSbw || !f.fDefaultSbw,
+	static_assert(B::Sbw::kFitted || !f.fDefaultSbw,
 		"fDefaultSbw needs SBW, but the board has no SBW driver");
 	static_assert(f.startup != Startup::kTimDmaTiming || B::DmaProbe::kFitted,
 		"Startup::kTimDmaTiming needs Board::DmaProbe");
 	static_assert(ValidateJtag<typename B::Jtag>());
-	static_assert(!kHasSbw || B::Sbw::kFitted,
-		"OPT_SBW_IMPLEMENTATION enables SBW, but Board::Sbw is NotFitted");
 	if constexpr (B::Sbw::kFitted)
 		static_assert(ValidateSbw<typename B::Sbw>());
 	if constexpr (B::DmaProbe::kFitted)

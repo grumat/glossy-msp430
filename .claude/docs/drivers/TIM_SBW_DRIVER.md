@@ -487,5 +487,5 @@ or LUT in `RenderTransaction`. For 32-bit DR that's 96 BSRR words +
 | `Firmware.shared/util/TimSbw.h` | Template class (skeleton lives here as draft) |
 | `Firmware.shared/drivers/SbwDev.tim.cpp` | Concrete `ISbwDev` (or `JtagDev`-subclass) virtual methods |
 | `target.stlinv2/platform.h` | `Board::Sbw` (timer channels, speed grades, direction policy), SBW pin groups |
-| `Firmware.shared/platform-defs.h` | Add `OPT_SBW_IMPL_TIM` (JTAG is always compiled in) |
-| `Firmware.shared/stdproj.h` | Guard `OPT_INCLUDE_SBW_TIM_` |
+| `target.*/platform.h` | `BOARD_HAS_SBW` compiles the driver in (JTAG always is) |
+| `Firmware.shared/stdproj.h` | Checks that `BOARD_HAS_SBW` matches `Board::Sbw` |
