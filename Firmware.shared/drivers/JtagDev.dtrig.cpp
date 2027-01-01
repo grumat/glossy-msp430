@@ -1,8 +1,6 @@
 
 #include "stdproj.h"
 
-#if OPT_INCLUDE_JTAG_DTRIG_
-
 #include "JtagDev.h"
 #include "util/WaveSet.h"
 #include "util/DtrigJtag.h"
@@ -271,6 +269,54 @@ static ALWAYS_INLINE void AcquireTmsGpio()
 JtagDev::JtagDev()   {}
 
 
+inline void JtagDev::DoLogicAnalyzerTest()
+{
+	WATCHPOINT();
+	OnConnectJtag(BusSpeed::kSlowest);
+	OnEnterTap(true);
+	OnResetTap();
+
+	//					MSP430F5418A	MSP430F1611
+	//			0xA8		0x91			0x89
+	Debug() << f::Xw(OnIrShift(Ir::kCntrlSigRelease), 2)
+		<< '\n'
+		;
+	//			0xA8		0x91			0x89
+	Debug() << f::Xw(OnIrShift(Ir::kCntrlSigRelease), 2)
+		<< '\n'
+		;
+	//			0xAAAA		0x5555			0x5555
+	Debug() << f::Xw(OnDrShift16(0xAAAA), 4)
+		<< '\n'
+		;
+	//			0x12345		0x091A2			0x091A2
+	Debug() << f::Xw(OnDrShift20(0x12345), 5)
+		<< '\n'
+		;
+	//			0x12345789	0x091a2bc4		0x091a2bc4
+	Debug() << f::Xw(OnDrShift32(0x12345789), 8)
+		<< '\n'
+		;
+#if 0
+	OnFlashTclk(9);
+	//			0xA8		0x??			0x54
+	Debug() << f::Xw(OnDrShift8(E2I(Ir::kCntrlSigRelease)), 2)
+		<< '\n'
+		;
+#endif
+
+	for (int i = 0; i < 100; ++i)
+		__NOP();
+	// Hardware buffers in tri-state
+	WATCHPOINT();
+	SetBusState(BusState::kStandby);
+	JtagOff::SetupPinMode();
+	assert(false);
+	while (1)
+		__WFI();
+}
+
+
 // ── JtagDev virtual method implementations ────────────────────────────────────
 
 bool JtagDev::OnOpen()
@@ -287,9 +333,8 @@ bool JtagDev::OnOpen()
 	// Ensure MOSI settles high required for fuse check
 	AcquireTmsPwm();
 
-#if OPT_TEST_WITH_LOGIC_ANALYZER_
-	DoLogicAnalyzerTest();
-#endif
+	if constexpr (Board::kFeatures.startup == Startup::kLaWaveform)
+		DoLogicAnalyzerTest();
 
 	return true;
 }
@@ -601,8 +646,8 @@ void JtagDev::OnFlashTclk(uint32_t min_pulses)
 	SpiJtmsWave::Disable();
 	Spi::RawSpiSpeed oldspeed = SpiJtmsWave::SetupSpeed();
 	SpiJtmsWave::Enable();
-	for (uint32_t pulses = 0; pulses < min_pulses; pulses += kNumPeriods)
-		SpiJtmsWave::PutStream(gJtmsWave, _countof(gJtmsWave));
+	for (uint32_t pulses = 0; pulses < min_pulses; pulses += kJtclkPeriods)
+		SpiJtmsWave::PutStream(gJtmsWave.data(), gJtmsWave.size());
 	SpiJtmsWave::DisableSafe();
 	// DisableSafe() has fully drained the transfer, so unlike the async shift
 	// path this is a safe point to resync from the live pin state — no
@@ -611,5 +656,3 @@ void JtagDev::OnFlashTclk(uint32_t min_pulses)
 	SpiJtmsWave::RestoreSpeed(oldspeed);
 	SpiJtmsWave::Enable();		// DtrigJtag::Start() does not set SPE; restore it here
 }
-
-#endif // OPT_INCLUDE_JTAG_DTRIG_

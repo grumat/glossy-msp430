@@ -33,46 +33,22 @@ using namespace Bmt;
 using namespace Bmt::Gpio;
 
 #include "platform-defs.h"
+#include "config/BoardConfig.h"
 #include "drivers/BusStates.h"
 #include "drivers/LedStates.h"
 
-// ── Startup mode ─────────────────────────────────────────────────────────────
-// The single switch for what the firmware does at power-up. See the OPT_STARTUP_*
-// enum in platform-defs.h for the full list (GDB / DETECT_JTAG / DETECT_SBW /
-// LA_WAVEFORM / TIM_DMA_TIMING / SBW_TDO_SETTLE / SBW_LA_WAVEFORM). OPT_STARTUP_GDB
-// = normal. The SBW modes auto-connect with no GDB host; mode params in stdproj.h.
-// SBW_LA_WAVEFORM = one-shot SBW IR/DR/flash-TCLK reference waveform for an LA.
-#define OPT_STARTUP						OPT_STARTUP_GDB
+// Board settings (startup mode, GDB port, diagnostics) are in `struct Board` at the
+// end of this file.
 
-/// JTAG transport selection. DTRIG is the only supported variant — see
-/// .claude/docs/drivers/SPI_VARIANT_REMOVED.md and TIM_VARIANT_REMOVED.md.
-#define OPT_JTAG_IMPLEMENTATION			OPT_JTAG_IMPL_DTRIG
-
-/// SBW (Spy-Bi-Wire) transport selection. Independent of OPT_JTAG_IMPLEMENTATION
-/// — both can be compiled in, but only one can be active at runtime (they share
-/// TIM1 + GPIO + DMA channels). TapMcu::Open() picks one and calls exactly one
-/// driver's Init(), which then claims every shared resource it needs. Set to
-/// OPT_SBW_IMPL_OFF to compile SBW out entirely. See
-/// .claude/docs/drivers/TIM_SBW_DRIVER.md.
+/// SBW (Spy-Bi-Wire) transport selection. JTAG is always compiled in; only one of
+/// the two can be active at runtime (they share TIM1 + GPIO + DMA channels).
+/// TapMcu::Open() picks one and calls exactly one driver's Init(), which then claims
+/// every shared resource it needs. Set to OPT_SBW_IMPL_OFF to compile SBW out entirely.
+/// See .claude/docs/drivers/TIM_SBW_DRIVER.md.
 #define OPT_SBW_IMPLEMENTATION			OPT_SBW_IMPL_TIM
 
-/// Bench diagnostic: when 1, SbwDev::DumpReadPhase() dumps the read-phase IDR
-/// sample buffer (bus / clk / rd, one char per SBW cycle) over TRACESWO on every
-/// DR/IR scan — an internal logic-analyzer view for verifying TDO sample phase
-/// and the level-translator path. Verbose and slow; leave 0 except during an
-/// SBW read bring-up session. See Firmware.shared/util/TimSbw.h.
-#define OPT_SBWDEV_DUMP_READ_PHASE	0
-
-/// JTCLK generation strategy.  SPI variant is the natural pair with DTRIG —
-/// same SPI MOSI carries the burst, no F1 alt-function mux fight on PA7.
-#define OPT_JTAG_TCLK_IMPLEMENTATION	OPT_JTCLK_IMPL_SPI
-
-/// Implementation for "GDB serial port" (USART used provisory until USB VCP is added to firmware)
-#define OPT_GDB_IMPLEMENTATION			OPT_GDB_IMPL_USART2
 // Use this for Geehy APM32F103CB. It has issues with the SWOTRACE
 #define OPT_GEEGY_APM32F103CB			1
-// Official BMP allows faster speeds
-# define OPT_SWO_SPEED 1125000
 
 
 
@@ -100,7 +76,7 @@ using PeripheralEnabler = Clocks::Enabler<
 	// Timers used by the firmware
 	Timer::TimerDescriptor<Timer::kTim1>,	// JTAG wave generator (advanced timer; CH2N=JTMS)
 	Timer::TimerDescriptor<Timer::kTim2>,	// (reserved — see comment below)
-	// TIM3 + TIM4 are unused (JTCLK is SPI-generated, OPT_JTCLK_IMPL_SPI), so they
+	// TIM3 + TIM4 are unused (JTCLK is SPI-generated), so they
 	// are not clock-enabled here.
 	// SPI1 carries JTCK/JTDI/JTDO in dtrig mode
 	Spi::Hardware<Spi::Iface::k1>,
@@ -151,19 +127,6 @@ static constexpr uint32_t SBW_Speed_4 = 1000000UL;	///< recommended for R + R/C
 static constexpr uint32_t SBW_Speed_3 = 750000UL;
 static constexpr uint32_t SBW_Speed_2 = 600000UL;
 static constexpr uint32_t SBW_Speed_1 = 300000UL;	///< slowest: Can't allow slower than 275kHz (min flash clock!)
-
-// ── Target voltage (#46 PASS 2) ──────────────────────────────────────────────
-// This ST-Link clone has a FIXED 3.3 V target supply: it can SENSE the target
-// voltage but cannot DRIVE a variable one. PA0 carries the target VCC through a
-// /2 divider (board "VREF/2" node) into ADC1_IN0.
-#define OPT_TARGET_HAS_VSENSE	1
-#define OPT_TARGET_HAS_VDRIVE	0
-static constexpr uint32_t kVtgMax_mV    = 3300;		///< feasible drive ceiling (n/a: sense-only here)
-static constexpr uint32_t kVtgAdcRef_mV = 3300;		///< ADC full-scale reference (VDDA)
-static constexpr uint32_t kVtgSenseMul  = 2;		///< PA0 = VCC/2 → multiply reading by 2
-/// One-shot ADC1 setup for the single VREF/2 channel (software-triggered).
-using VSenseAdc = Adc::AnySetup<Adc::AnyConfig,
-	Adc::AnySequence<Adc::Chan<Adc::Unit::k1, 0>>>;
 
 /// Dedicated pin for write JTMS
 using JTMS = AnyOut<Port::PB, 14, Speed::kMedium, Level::kLow>;
@@ -229,15 +192,8 @@ using JTEST_Init = AnyOut<Port::PB, 1, Speed::kMedium, Level::kLow>;
 // tri-state PB14 (SbwCrhRelease) and sample PB12 — that is the only readable image
 // of the bus. kSbwIdrBit = 12 (= SBWDIO_In::kPin_, PB12).
 //
-// Historical corruption (FR5739 coreip 0xc121≠0x1106; G2553 jtag_id 0x4d≠0x89) was
-// NOT a pin or translator problem — the LA on PB14 showed the target driving the
-// correct, identical waveform on good and bad runs. Root cause (2026-06-11): the
-// JtagPending resolver called TapWaitTransfer(), which #if'd on OPT_HARD_SELECT_SBW_TMP
-// (0 here) to JtagWaitTransfer() — a no-op when SBW is the RUNTIME-active transport —
-// so GetResult read the IDR sample buffer while the SBW DMA was still in flight. Fixed
-// in JtagPending.h (TapWaitTransfer now drains both idempotent waits). Enabling
-// OPT_SBWDEV_DUMP_READ_PHASE masked it because the SWO dump let the DMA finish before
-// the decode loop. See project_stlinkv2_sbw_readback memory.
+// The IDR samples are valid only after the sample DMA has finished: read them through
+// JtagPending, which waits for it (TapWaitTransfer() in JtagPending.h).
 //
 // Over-voltage caveat: PB14 always drives 3.3 V and the translator is 3.3 V-
 // referenced, so a sub-3 V MSP430 is unusable regardless (STLinkV2 is 3.3 V-only —
@@ -484,21 +440,6 @@ static constexpr bool kWaveSbwCmpComplementary       = true;
 /// BSRR write, read-back on a separate pin). SbwDev.tim.cpp picks the class from this.
 static constexpr bool kWaveSbwSeparateDirDma         = true;
 
-#if OPT_STARTUP == OPT_STARTUP_TIM_DMA_TIMING
-// ── Timer→DMA latency probe resource bundle (util/TimDmaTiming.h) ──
-// Reuses the SBW assignments above; the probe instantiation lives in main.cpp
-// (needs WATCHPOINT/Trace, defined after platform.h). SBWCLK = TIM1_CH1N/PB13,
-// SBWDIO pulsed on PB14, two frozen-compare triggers on CH2→DMA1_CH3 (A) and
-// CH4→DMA1_CH4 (B) — A is the lower-numbered DMA channel, so it wins arbitration.
-using TimDmaTimingClkPin = TIM1_CH1N_PB13<Mode::kAlternate, Speed::kMedium>;
-using TimDmaTimingDio    = SBWDIO;									///< PB14 (AnyOut, idle low)
-static constexpr Timer::Unit    kTimDmaTimer       = kWaveSbwTimer;		///< TIM1
-static constexpr Timer::Channel kTimDmaClkCh       = kWaveSbwClk;		///< CH1N (SBWCLK PWM)
-static constexpr Timer::Channel kTimDmaTrigACh     = kWaveSbwDataTrig;	///< CH2 → DMA1_CH3
-static constexpr Timer::Channel kTimDmaTrigBCh     = kWaveSbwSampleTrig;	///< CH4 → DMA1_CH4
-static constexpr bool kTimDmaClkCmpComplementary   = kWaveSbwCmpComplementary;	///< CHN
-#endif
-
 /// SBW direction via full-CRH DMA — no hand-computed constants. Two pin groups
 /// describe the "drive" and "release" states of GPIOB's high half; bmt folds
 /// each into a constexpr CRH word (AnyPinGroup::kCRH_). AnyPinGroup (unlike
@@ -550,19 +491,13 @@ using SbwDirPolicy = DirPolicy_FullCrh<SbwCrhDrive, SbwCrhRelease>;
 static_assert(((SbwCrhDrive::kCRH_ ^ SbwCrhRelease::kCRH_) & ~0x0F000000u) == 0,
 	"SBW drive/release CRH words must differ only in the PB14 nibble");
 
-#if OPT_JTAG_TCLK_IMPLEMENTATION == OPT_JTCLK_IMPL_SPI
-/// JTCLK is produced by clocking a precomputed bit pattern out of MOSI at a
-/// reduced SPI baud. Avoids fighting the F1 alt-function mux on PA7.
-//#define WAVESET_1_4th	1
-//#define WAVESET_2_9th	1
-#define WAVESET_1_5th	1
-//#define WAVESET_2_11	1
-//#define WAVESET_1_6	1
-//#define WAVESET_1_7	1
-//#define WAVESET_1_8	1
-/// Target SPI baud during the TCLK burst (≈2 SPI clocks per JTCLK edge)
+/// JTCLK wave streamed out of SPI MOSI during flash operations (util/WaveSet.h):
+/// SPI bits per JTCLK period, and periods in the precomputed buffer. Their product
+/// must be a multiple of 8.
+static constexpr unsigned kJtclkBitsPerPeriod = 10;
+static constexpr unsigned kJtclkPeriods = 4;
+/// SPI clock while streaming: JTCLK = 4.5 MHz / 10 = 450 kHz
 static constexpr uint32_t kJtclkSpiClock = 4500000UL;
-#endif
 
 
 using TickTimer = Timer::SysTickCounter<SysClk>;
@@ -651,3 +586,50 @@ using SbwBusClosePins = PortMerge<
 ALWAYS_INLINE void SbwBusOn()    { SbwBusOnPins::Setup(); }
 ALWAYS_INLINE void SbwBusOff()   { SbwBusOffPins::Setup(); }
 ALWAYS_INLINE void SbwBusClose() { SbwBusClosePins::Setup(); }
+
+
+/// Settings of this board; see Firmware.shared/config/BoardConfig.h
+struct Board
+{
+	/// USART2 (PA2/PA3). Provisional until the USB VCP is added.
+	static constexpr Usart kGdbUsart = Usart::k2;
+
+	static constexpr Features kFeatures{
+		.startup = Startup::kGdb,
+		.swo_Hz = 1125000,
+	};
+
+	/// Resources of the timer->DMA latency probe (util/TimDmaTiming.h): the SBW
+	/// assignments. Two frozen-compare triggers: CH2 -> DMA1_CH3 (A) and
+	/// CH4 -> DMA1_CH4 (B). A has the lower DMA channel number, so it wins the
+	/// arbitration.
+	struct DmaProbe
+	{
+		static constexpr bool kFitted = true;
+		/// SBWCLK PWM pin
+		using ClkPin = TIM1_CH1N_PB13<Mode::kAlternate, Speed::kMedium>;
+		/// Pulsed data pin (PB14), idle low
+		using Dio = SBWDIO;
+		static constexpr Timer::Unit kTimer = kWaveSbwTimer;
+		static constexpr Timer::Channel kClkCh = kWaveSbwClk;
+		static constexpr Timer::Channel kTrigACh = kWaveSbwDataTrig;
+		static constexpr Timer::Channel kTrigBCh = kWaveSbwSampleTrig;
+		static constexpr bool kClkComplementary = kWaveSbwCmpComplementary;
+	};
+
+	/// Target voltage measurement: the VREF/2 node (PA0) carries VCC/2
+	struct Sense
+	{
+		static constexpr bool kFitted = true;
+		/// Single software-triggered channel of ADC1
+		using AdcSetup = Adc::AnySetup<Adc::AnyConfig,
+			Adc::AnySequence<Adc::Chan<Adc::Unit::k1, 0>>>;
+		/// ADC full-scale reference (VDDA)
+		static constexpr uint32_t kAdcRef_mV = 3300;
+		/// Ratio of the resistor divider
+		static constexpr uint32_t kDivider = 2;
+	};
+
+	/// The target supply is a fixed 3.3 V
+	using Drive = NotFitted;
+};

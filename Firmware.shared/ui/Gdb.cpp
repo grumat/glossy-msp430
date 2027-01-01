@@ -260,7 +260,7 @@ int Gdb::RunFinalStatus()
 
 	GdbData response;
 	response << "T05";
-	for (int i = 0; i < OPT_SHORT_QUERY_REPLY; i++)
+	for (int i = 0; i < Board::kFeatures.shortQueryReply; i++)
 	{
 		uint32_t r = regs[i];
 		response << f::X<2>(i) << ':'
@@ -418,17 +418,15 @@ int Gdb::RestartProgram()
 }
 
 
-#if OPT_MULTIPROCESS
-int Gdb::SendThreadList(Parser &)
+inline int Gdb::SendThreadList(Parser &)
 {
 	return GdbData::Send("m0");
 }
 
-int Gdb::SendThreadListClose(Parser &)
+inline int Gdb::SendThreadListClose(Parser &)
 {
 	return GdbData::Send("l");
 }
-#endif
 
 
 int Gdb::SendC(Parser &)
@@ -493,10 +491,9 @@ int Gdb::SendSupported(Parser &parser)
 	response <<
 		"PacketSize=" << f::X<1>(GDB_MAX_XFER * 2) // best if this is the first
 		<< ";QStartNoAckMode+"
-#if OPT_MEMORY_MAP
-		";qXfer:memory-map:read+"
-#endif
 		;
+	if constexpr (Board::kFeatures.fMemoryMap)
+		response << ";qXfer:memory-map:read+";
 	return response.FlushAck();
 }
 
@@ -532,8 +529,7 @@ void Gdb::OneMemMap(GdbData &response, const MemInfo &mem)
 }
 
 
-#if OPT_MEMORY_MAP
-int Gdb::HandleXfer(Parser &parser)
+inline int Gdb::HandleXfer(Parser &parser)
 {
 	// Order we want to report segments
 	static const ChipInfoDB::EnumMemoryKey memclass[] =
@@ -544,7 +540,8 @@ int Gdb::HandleXfer(Parser &parser)
 		ChipInfoDB::kMkeyRam2,
 	};
 
-	uint32_t offset, length;
+	uint32_t offset;
+	[[maybe_unused]] uint32_t length;
 	// Skip ':'
 	parser.SkipChar();
 	// Get 'object'
@@ -610,7 +607,6 @@ invalid_syntax:
 		;
 	return response.FlushAck();
 }
-#endif	// OPT_MEMORY_MAP
 
 
 class ToggleLed
@@ -663,16 +659,9 @@ int Gdb::ProcessCommand(char *buf_p, int len)
 		{"Symbol", nullptr},
 		{"TStatus", nullptr},
 		{"ThreadExtraInfo", nullptr},
-#if OPT_MEMORY_MAP
-		{"Xfer", &Gdb::HandleXfer},
-#endif
-#if OPT_MULTIPROCESS
-		{"fThreadInfo", &Gdb::SendThreadList},
-		{"sThreadInfo", &Gdb::SendThreadListClose},
-#else
-		{"fThreadInfo", nullptr},
-		{"sThreadInfo", nullptr},
-#endif
+		{"Xfer", Optional<Board::kFeatures.fMemoryMap, &Gdb::HandleXfer>()},
+		{"fThreadInfo", Optional<Board::kFeatures.fMultiprocess, &Gdb::SendThreadList>()},
+		{"sThreadInfo", Optional<Board::kFeatures.fMultiprocess, &Gdb::SendThreadListClose>()},
 	};
 	static constexpr OneCmd qqCmds[] =
 	{

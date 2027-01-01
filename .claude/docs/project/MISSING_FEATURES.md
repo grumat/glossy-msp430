@@ -9,15 +9,14 @@ issue and strike/remove the bullet here as items land.
 
 ## Transport / Host I/O
 
-- **#21 — USB CDC-ACM (VCP)** — `OPT_GDB_IMPL_VCP` is defined in
-  `Firmware.shared/platform-defs.h` but unimplemented; current GDB
-  transport is `USART1` / `USART2` / `USART3` only.
+- **#21 — USB CDC-ACM (VCP)** — not implemented; the GDB transport is the
+  USART in `Board::kGdbUsart`.
 - **#22 — USB DFU** for firmware self-upgrade (README [TBD]).
 
 ## Target Wire Protocol
 
 - **#23 (epic #6, acquisition #20) — Spy-Bi-Wire (SBW)** — JTAG is the
-  mature path (`OPT_JTAG_IMPL_DTRIG`). An SBW transport (`TimSbw`, the
+  mature path (DTRIG). An SBW transport (`TimSbw`, the
   timdma model) is in active bring-up: device-ID and FR5994 descriptor
   read are bench-confirmed, with a 5-grade RC-bound wire-speed table
   (200 kHz–1.2 MHz). Flash program/erase over SBW and a full

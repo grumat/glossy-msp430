@@ -12,7 +12,7 @@ Status: **implemented (Phase 1 — compiles clean, not yet bench-validated)** as
 2026-05-25 (commits `51789d6`, `7dc6730`). Encoder in `Firmware.shared/util/TimSbw.h`;
 driver in `SbwDev.tim.cpp` + `SbwDev.cpp`; STLinkV2 wired in `target.stlinv2/platform.h`.
 Remaining is bench bring-up: DMA trigger-CCR phasing, `kTimSbwCntOffset_*` calibration,
-and flipping `OPT_HARD_SELECT_SBW_TMP=1` to make SBW the active backend.
+and selecting SBW with `sbw_scan` or `Features::fDefaultSbw`.
 
 > **What shipped vs this draft.** Two things below are superseded by the
 > implementation: (1) the STLinkV2 direction strategy is a **full-CRH DMA**
@@ -505,5 +505,5 @@ or LUT in `RenderTransaction`. For 32-bit DR that's 96 BSRR words +
 | `Firmware.shared/util/TimSbw.h` | Template class (skeleton lives here as draft) |
 | `Firmware.shared/drivers/SbwDev.tim.cpp` | Concrete `ISbwDev` (or `JtagDev`-subclass) virtual methods |
 | `target.stlinv2/platform.h` | Add `kWaveSbw*` constants, `SbwOn`/`SbwOff` pin groups, `kTimSbwCntOffset_*` |
-| `Firmware.shared/platform-defs.h` | Add `OPT_SBW_IMPL_TIM` (separate from `OPT_JTAG_IMPLEMENTATION`) |
+| `Firmware.shared/platform-defs.h` | Add `OPT_SBW_IMPL_TIM` (JTAG is always compiled in) |
 | `Firmware.shared/stdproj.h` | Guard `OPT_INCLUDE_SBW_TIM_` |

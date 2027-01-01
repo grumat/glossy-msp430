@@ -6,9 +6,8 @@
 
 /// Concrete ITapInterface backend.
 ///
-/// `JtagDev.dtrig.cpp` is the only translation unit, selected at compile time
-/// by `OPT_JTAG_IMPLEMENTATION == OPT_JTAG_IMPL_DTRIG`. Method semantics match
-/// the `ITapInterface` contract; the comments below only document
+/// `JtagDev.cpp` holds the transport-independent part and `JtagDev.dtrig.cpp`
+/// the SPI+TIM1 transport. Method semantics match the `ITapInterface` contract; the comments below only document
 /// backend-specific behaviour worth knowing at the call site. See
 /// ITapInterface for the per-method protocol description.
 ///
@@ -20,40 +19,27 @@ class JtagDev : public ITapInterface
 {
 public:
 	JtagDev();
-	/// Element count shared by every sub-buffer (TX, RX, [AUX]). Sized by the
-	/// active OPT_BUFFER_CNT_; large enough to hold the longest JTAG frame
-	/// the selected backend needs to render in one go.
-	static constexpr size_t kBufSize_ = OPT_BUFFER_CNT_;
-#if OPT_BUFFER_LAYOUT_ == OPT_BUFFER_LAYOUT_PAIR
+	/// Bytes in each sub-buffer (TX, RX); holds the longest JTAG frame. TMS comes
+	/// from the TIM1 output, so it needs no buffer.
+	static constexpr size_t kBufSize_ = 8;
 	// Combined TX+RX ping-pong; one Step() advances both halves atomically.
 	//   buf.GetNext1()    → TX render target (next frame)
 	//   buf.GetCurrent1() → TX live (DMA source)
 	//   buf.GetNext2()    → RX target for the next DMA receive
 	//   buf.GetCurrent2() → RX result of the most recently completed frame
-	static AnyPingPongBuffer2<FrameBufEleType, kBufSize_, FrameBufEleType, kBufSize_> buf;
-#elif OPT_BUFFER_LAYOUT_ == OPT_BUFFER_LAYOUT_TRIPLE
-	// Combined TX+RX+AUX ping-pong; one Step() advances all three halves atomically.
-	//   buf.GetNext3()    → AUX render target (TMS bit stream, next frame)
-	//   buf.GetCurrent3() → AUX live (DMA source)
-	static AnyPingPongBuffer3<FrameBufEleType, kBufSize_, FrameBufEleType, kBufSize_, uint32_t, kBufSize_> buf;
-#else
-#	error Unsupported OPT_BUFFER_LAYOUT_ value
-#endif
+	static AnyPingPongBuffer2<uint8_t, kBufSize_, uint8_t, kBufSize_> buf;
 
 protected:
 	/// Bring the backend's peripherals up (timers, DMA, SPI, GPIO AF). When
-	/// `OPT_TEST_WITH_LOGIC_ANALYZER_` is enabled, dispatches to
+	/// the startup mode is Startup::kLaWaveform, dispatches to
 	/// DoLogicAnalyzerTest() at the end so a logic analyzer can capture the
-	/// reference IR/DR/TCLK waveform sequence; otherwise that helper is not
-	/// compiled in.
+	/// reference IR/DR/TCLK waveform sequence.
 	virtual bool OnOpen() override;
 
-#if OPT_TEST_WITH_LOGIC_ANALYZER_
 	/// Bench-only: drive a fixed IR/DR/TCLK sequence at the slowest grade so
 	/// a logic analyzer can capture and validate the waveform. Tri-states the
 	/// JTAG bus and halts in __WFI() — never returns.
 	[[noreturn]] void DoLogicAnalyzerTest();
-#endif
 	/// Tear the backend down — DMA off, SPI off, JTAG bus drivers tri-stated.
 	virtual void OnClose() override;
 	/// Acquire the JTAG bus and store the requested `speed` in `speed_`.

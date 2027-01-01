@@ -2,10 +2,6 @@
 
 #include "util/util.h"
 
-// GDB protocol tracing (OPT_TRACE_GDB_PROTO) is a diagnostic toggle; its default
-// lives with the other OPT_* switches in stdproj.h so a target's platform.h can
-// override it through the established configuration mechanism.
-
 //! Largest GDB packet payload we accept/emit. The "PacketSize" advertised in
 //! qSupported is GDB_MAX_XFER * 2 because each payload byte hex-encodes to two
 //! characters on the wire.

@@ -39,7 +39,7 @@ one-line hook so future-you (or future-Claude) can locate it.
 - [DTRIG_SBW_SPI_ALT](drivers/DTRIG_SBW_SPI_ALT.md) — parked alternate: encode SBW as a 3×-clocked SPI stream with SBWO on a TIM channel, reusing the DtrigJtag template almost verbatim (buffered boards only; post-MVP)
 - [SPI_VARIANT_REMOVED](drivers/SPI_VARIANT_REMOVED.md) — why `JtagDev.spi.cpp` was retired in favour of dtrig (TMS edge-alignment limit) + last-working git refs
 - [TIM_VARIANT_REMOVED](drivers/TIM_VARIANT_REMOVED.md) — why `JtagDev.tim.cpp` (TIM_DMA / TIM_DMA_SLOW) was retired + last-working git refs
-- [TIM_DMA_TIMING_PROBE](drivers/TIM_DMA_TIMING_PROBE.md) — `OPT_TEST_TIM_DMA_TIMING` bench mode: driver-decoupled 100-pulse generator (TimSbw timer+DMA model, no TimSbw include) that measures the compare→DMA→BSRR latency on a logic analyzer per MCU; firmware `util/TimDmaTiming.h` + host `tools/tim_dma_timing.py`
+- [TIM_DMA_TIMING_PROBE](drivers/TIM_DMA_TIMING_PROBE.md) — `Startup::kTimDmaTiming` bench mode: driver-decoupled 100-pulse generator (TimSbw timer+DMA model, no TimSbw include) that measures the compare→DMA→BSRR latency on a logic analyzer per MCU; firmware `util/TimDmaTiming.h` + host `tools/tim_dma_timing.py`
 - [SBW_SPEED_TIMING_MODEL](drivers/SBW_SPEED_TIMING_MODEL.md) — why SBW caps at ~1.3–1.4 MHz (DMA latency in TimSbw, not board RC): applies the measured `L=180 ns`/45 ns-jitter to a per-cycle timing model; frequency-compensated CCR table for 2/1/0.5/0.3 MHz; single-pin (2-DMA write serialization) can't reach 2 MHz, folded/buffered can — marginally; flags `T_settle` as the unmeasured read-side term
 
 ## msp430/
@@ -57,6 +57,7 @@ one-line hook so future-you (or future-Claude) can locate it.
 
 ## project/
 
+- [BOARD_CONFIG_PLAN](project/BOARD_CONFIG_PLAN.md) — plan to replace the `OPT_*` macro configuration with a per-target `Board` struct checked at compile time, plus a shared header for the two jiga targets; phases 0–3 (matrix script, `BoardConfig.h`, target voltage) are done, the jiga header and the JTAG/SBW wiring are next
 - [MISSING_FEATURES](project/MISSING_FEATURES.md) — gap list to reach standalone-GDB-server / BMP parity (VCP, SBW, vFlash*, monitor commands, EEM, etc.); bullets annotated with GitHub issues #21–#39
 - [MSP430_WIRING_GUIDE](project/MSP430_WIRING_GUIDE.md) — DRAFT probe↔target wiring guide: BluePill-G431 Jiga (TI SBW) vs STLinkV2 (ARM-remap SBW) pinouts, the 3 repo adapters, per-proto-board JTAG/SBW capability matrix, TI 14-pin reference, 3.3 V/RC cautions. Promote to `Hardware/WIRING.md` once the ⚠/🛠 items are confirmed
 

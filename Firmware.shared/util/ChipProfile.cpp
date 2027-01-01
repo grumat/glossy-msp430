@@ -252,10 +252,12 @@ void DieInfoEx::Clear()
 
 #ifdef OPT_IMPLEMENT_TEST_DB
 static int qry_level_;
+static constexpr bool kNeedsMaxLevel = true;
+#else
+static constexpr bool kNeedsMaxLevel = Board::kFeatures.fDebugScoreSystem;
 #endif
 
-#if OPT_DEBUG_SCORE_SYSTEM || defined(OPT_IMPLEMENT_TEST_DB)
-int DieInfoEx::GetMaxLevel() const
+inline int DieInfoEx::GetMaxLevel() const
 {
 	int lvl = 0;
 	// Subversion
@@ -278,7 +280,6 @@ int DieInfoEx::GetMaxLevel() const
 		++lvl;
 	return lvl;
 }
-#endif
 
 
 DieInfoEx::MatchLevel DieInfoEx::Match(const DieInfo &qry) const
@@ -338,32 +339,35 @@ DieInfoEx::MatchLevel DieInfoEx::Match(const DieInfo &qry) const
 
 EnumMcu ChipProfile::Find(const DieInfo &qry, DieInfoEx &info)
 {
-#if OPT_DEBUG_SCORE_SYSTEM || defined(OPT_IMPLEMENT_TEST_DB)
-	int max_level = 0;
-#endif
+	[[maybe_unused]] int max_level = 0;
 	const Device *matchlevel[DieInfoEx::kFull] = { NULL };
 	for (int i = 0; i < _countof(msp430_mcus_set); ++i)
 	{
 		const Device_ *dev = (Device_ *)&msp430_mcus_set[i];
 		info.Clear();
 		dev->GetID(info);
-#if OPT_DEBUG_SCORE_SYSTEM || defined(OPT_IMPLEMENT_TEST_DB)
-		int l = info.GetMaxLevel();
-#if !defined(OPT_IMPLEMENT_TEST_DB)
-		if(l == 1)
-			Debug() << "MCU: " << dev->szName << '\n';
-#endif
-		if (l > max_level)
-			max_level = l;
-#endif
+		if constexpr (kNeedsMaxLevel)
+		{
+			int l = info.GetMaxLevel();
+			if constexpr (Board::kFeatures.fDebugScoreSystem)
+			{
+				if (l == 1)
+				{
+					char name[kNameBufCount];
+					DecompressChipName(name, symtab_part_names + dev->nameSym);
+					Debug() << "MCU: " << name << '\n';
+				}
+			}
+			if (l > max_level)
+				max_level = l;
+		}
 		// Match record
 		DieInfoEx::MatchLevel lvl = info.Match(qry);
 		if (lvl != DieInfoEx::kNoMatch)
 			matchlevel[lvl - 1] = dev;
 	}
-#if OPT_DEBUG_SCORE_SYSTEM
-	Debug() << "Max system match level: " << max_level << '\n';
-#endif
+	if constexpr (Board::kFeatures.fDebugScoreSystem)
+		Debug() << "Max system match level: " << max_level << '\n';
 #ifdef  OPT_IMPLEMENT_TEST_DB
 	qry_level_ = max_level;
 #endif

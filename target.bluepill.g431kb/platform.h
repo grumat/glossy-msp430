@@ -29,22 +29,18 @@ using namespace Bmt;
 using namespace Bmt::Gpio;
 
 #include "platform-defs.h"
+#include "config/BoardConfig.h"
 #include "drivers/BusStates.h"
 #include "drivers/LedStates.h"
 
-// Startup mode — what the firmware does at power-up. Default OPT_STARTUP_GDB; see
-// the OPT_STARTUP_* enum in stdproj.h for the bench modes. For TIM_DMA_TIMING on
-// this board, probe TIM1_CH2/PA9 (SBWCLK) + PA10 (SBWDIO) at the MCU pins (the
-// jiga buffers are Hi-Z standalone); see the probe bundle below.
-//#define OPT_STARTUP					OPT_STARTUP_TIM_DMA_TIMING
-#define OPT_JTAG_IMPLEMENTATION			OPT_JTAG_IMPL_DTRIG
+// Board settings (startup mode, GDB port, diagnostics) are in `struct Board` at the
+// end of this file.
 
-/// SBW (Spy-Bi-Wire) transport selection. Independent of OPT_JTAG_IMPLEMENTATION
-/// — both can be compiled in, but only one can be active at runtime (they share
-/// TIM1 + GPIO + DMA channels). TapMcu::Open() picks one and calls exactly one
-/// driver's Init(), which then claims every shared resource it needs. Set to
-/// OPT_SBW_IMPL_OFF to compile SBW out entirely. See
-/// .claude/docs/drivers/TIM_SBW_DRIVER.md.
+/// SBW (Spy-Bi-Wire) transport selection. JTAG is always compiled in; only one of
+/// the two can be active at runtime (they share TIM1 + GPIO + DMA channels).
+/// TapMcu::Open() picks one and calls exactly one driver's Init(), which then claims
+/// every shared resource it needs. Set to OPT_SBW_IMPL_OFF to compile SBW out entirely.
+/// See .claude/docs/drivers/TIM_SBW_DRIVER.md.
 ///
 /// This jiga has independent buffer-enable lines (DIS_RST/DIS_TCK/DIS_JTAG, see
 /// the bus-state table below) — unlike target.bluepill's ganged ENA1N — so it
@@ -52,11 +48,6 @@ using namespace Bmt::Gpio;
 /// OFF until the SbwDev bit-bang entry (currently STLinkV2-specific) is ported to
 /// this board's SBW_RD direction control.
 #define OPT_SBW_IMPLEMENTATION			OPT_SBW_IMPL_OFF
-
-/// JTCLK generation strategy.  SPI variant is the natural pair with DTRIG.
-#define OPT_JTAG_TCLK_IMPLEMENTATION	OPT_JTCLK_IMPL_SPI
-/// Implementation for "GDB serial port" (USART2; provisory until USB VCP is added)
-#define OPT_GDB_IMPLEMENTATION			OPT_GDB_IMPL_USART2
 
 
 
@@ -210,43 +201,14 @@ using LEDS = AnyOut<Port::PA, 15, Speed::kSlow, Level::kHigh>;
 /// DAC output pins as analog (AnyAnalog), so the analog pin config is Analog_PA4
 /// (f1xx does the same; there is no DAC1_OUT1_PA4 alias). DAC_VT and PWM_VT share
 /// the same GEN_VT net — drive ONLY ONE at a time (README "Two target-voltage paths").
-using DAC_VT_0V = AnyOut<Port::PA, 4, Speed::kSlow, Level::kLow>;
-using DAC_VT_3V3 = AnyOut<Port::PA, 4, Speed::kSlow, Level::kHigh>;
 using DAC_VT = Analog_PA4;
 
 /// Target-voltage PWM regulator on PB9 / TIM4_CH4. Deliberately NOT PB8/TIM4_CH3:
 /// PB8 = BOOT0 on the G431, and the regulator-input pull-up would force the chip
 /// into the system bootloader (DFU) at reset. Pin-consistent with target.bluepill.
-/// TIM4 is free here (JTCLK is OPT_JTCLK_IMPL_SPI; JTAG/SBW use TIM1).
+/// TIM4 is free here (JTCLK is SPI-generated; JTAG/SBW use TIM1).
 using PWM_VT_0V = AnyOut<Port::PB, 9, Speed::kSlow, Level::kLow>;
-using PWM_VT_3V3 = AnyOut<Port::PB, 9, Speed::kSlow, Level::kHigh>;
 using PWM_VT = TIM4_CH4_PB9_OUT;
-
-// ── Target voltage (#46 PASS 2) ──────────────────────────────────────────────
-// SENSE: PB0 = V2REF carries the target VCC through a /2 divider into ADC1_IN15.
-// The G4 ADC kernel clock comes from the default AnyConfig (CkMode::kHclkDiv4),
-// so no clock-tree ADC mux setup is needed. DRIVE: PWM_VT on TIM4_CH4/PB9 into a
-// 47k/10uF RC regulator (same path as bluepill). The DAC_VT path (PA4) shares the
-// GEN_VT net and is held Hi-Z (Analog) so only the PWM drives it.
-#define OPT_TARGET_HAS_VSENSE	1
-#define OPT_TARGET_HAS_VDRIVE	1
-static constexpr uint32_t kVtgMax_mV    = 3300;		///< output at 100% PWM duty
-static constexpr uint32_t kVtgAdcRef_mV = 3300;		///< ADC full-scale reference (VDDA)
-static constexpr uint32_t kVtgSenseMul  = 2;		///< PB0 = VCC/2 → multiply reading by 2
-static constexpr uint32_t kVtgMin_mV    = 1800;		///< "power auto" copy floor (output buffers' min rail)
-static constexpr uint32_t kVtgValid_mV  = 1600;		///< below this a sensed V2REF reading is invalid
-static constexpr uint32_t kVtgDefault_mV = 3000;	///< UIF-style default supply on connect
-static constexpr uint32_t kVtgFallback_mV = 3300;	///< "power auto" fallback on an invalid V2REF reading
-using VSenseAdc = Adc::AnySetup<Adc::AnyConfig,
-	Adc::AnySequence<Adc::Chan<Adc::Unit::k1, 15>>>;
-// PWM regulator: TIM4_CH4 free-running, period = kVtgMax_mV so CCR = millivolts
-// (1:1). Carrier ~17 kHz (≫ the 47k/10uF filter fc ~0.34 Hz → ripple negligible).
-using VtgPwmTimer = Timer::Any<
-	Timer::InternalClock_Hz<Timer::kTim4, SysClk, 20000u * kVtgMax_mV>,
-	Timer::Mode::kUpCounter, kVtgMax_mV - 1, /*buffered=*/true>;
-using VtgPwm = Timer::AnyOutputChannel<VtgPwmTimer, Timer::Channel::k4,
-	Timer::OutMode::kPWM1, Timer::Output::kEnabled, Timer::Output::kDisabled,
-	/*preload=*/true>;
 
 /// Initial configuration for PORTA
 using PORTA = AnyPortSetup <Port::PA
@@ -367,42 +329,15 @@ static constexpr Timer::Channel kWaveJtagTmsRld1 = Timer::Channel::k3;
 /// JTMS is on TIM1_CH2 (regular CH) — same path as bluepill (kCmpComplementary=false).
 static constexpr bool kWaveJtagTmsCmpComplementary = false;
 
-#if OPT_STARTUP == OPT_STARTUP_TIM_DMA_TIMING
-// ── Timer→DMA latency probe resource bundle (util/TimDmaTiming.h) ──
-// G431 has no SBW table, so the probe picks its own TIM1 resources (the probe is a
-// standalone bench mode — JTAG is not running, so reusing TIM1 channels is free).
-// The probe instantiation lives in main.cpp (needs WATCHPOINT/Trace, defined after
-// platform.h). SBWCLK on TIM1_CH2/PA9 (regular CH, idle-high PWM, observable);
-// SBWDIO pulsed on PA10. Two frozen-compare triggers on CH1 (→DMA1_CH2, A) and CH4
-// (→DMA1_CH4, B) — A is the lower-numbered DMA channel, so it wins arbitration,
-// matching the STLinkV2 polarity. (TIM1_CH3→DMA1_CH5 is left free.) DMAMUX routes
-// the requests; bmt's DmaChInfo_/AnyChannel hides the G4 difference.
-// NOTE on observation: PA9/PA10 reach the connector through the DIS_* buffers, which
-// are Hi-Z in this standalone mode — probe the MCU pins directly, or temporarily
-// pull DIS_JTAG (PB12) low to drive PA9 out.
-using TimDmaTimingClkPin = TIM1_CH2_PA9_OUT;						///< PA9 → TIM1_CH2 AF
-using TimDmaTimingDio    = AnyOut<Port::PA, 10, Speed::kFast, Level::kLow>;	///< PA10, idle low
-static constexpr Timer::Unit    kTimDmaTimer       = Timer::kTim1;
-static constexpr Timer::Channel kTimDmaClkCh       = Timer::Channel::k2;	///< SBWCLK PWM (PA9)
-static constexpr Timer::Channel kTimDmaTrigACh     = Timer::Channel::k1;	///< → DMA1_CH2
-static constexpr Timer::Channel kTimDmaTrigBCh     = Timer::Channel::k4;	///< → DMA1_CH4
-static constexpr bool kTimDmaClkCmpComplementary   = false;				///< CH2 regular output
-#endif
 
 
-
-#if OPT_JTAG_TCLK_IMPLEMENTATION == OPT_JTCLK_IMPL_SPI
-//#define WAVESET_1_4th	1
-//#define WAVESET_2_9th	1
-//! JTCLK generated by a wave generator at 1/5th of CLK frequency
-#define WAVESET_1_5th	1
-//#define WAVESET_2_11	1
-//#define WAVESET_1_6	1
-//#define WAVESET_1_7	1
-//#define WAVESET_1_8	1
-//! SPI clock frequency to generate JTCLK (2 cycles per bit: this combo generates 450 kHz)
+/// JTCLK wave streamed out of SPI MOSI during flash operations (util/WaveSet.h):
+/// SPI bits per JTCLK period, and periods in the precomputed buffer. Their product
+/// must be a multiple of 8.
+static constexpr unsigned kJtclkBitsPerPeriod = 10;
+static constexpr unsigned kJtclkPeriods = 4;
+/// SPI clock while streaming: JTCLK = 5 MHz / 10 = 500 kHz
 static constexpr uint32_t kJtclkSpiClock = 5000000UL;
-#endif
 
 
 using TickTimer = Timer::SysTickCounter<SysClk>;
@@ -460,3 +395,80 @@ ALWAYS_INLINE void SetBusState(const BusState st)
 	BusBufCtrl::Write(p & 0b0111);					// DIS_RST/TCK/JTAG in one BSRR write
 	if (p & 0b1000) SBW_RD::SetHigh(); else SBW_RD::SetLow();
 }
+
+
+/// Settings of this board; see Firmware.shared/config/BoardConfig.h
+struct Board
+{
+	/// USART2 (PA2/PA3). Provisional until the USB VCP is added.
+	static constexpr Usart kGdbUsart = Usart::k2;
+
+	static constexpr Features kFeatures{
+		.startup = Startup::kGdb,
+	};
+
+	/// Resources of the timer->DMA latency probe (util/TimDmaTiming.h). The probe runs
+	/// without JTAG, so it can use TIM1. Two frozen-compare triggers: CH1 -> DMA1_CH2 (A)
+	/// and CH4 -> DMA1_CH4 (B). A has the lower DMA channel number, so it wins the
+	/// arbitration, as on the STLinkV2.
+	///
+	/// PA9 and PA10 reach the connector through the DIS_* buffers, which are Hi-Z in
+	/// this mode: probe the MCU pins, or pull DIS_JTAG (PB12) low to drive PA9 out.
+	struct DmaProbe
+	{
+		static constexpr bool kFitted = true;
+		/// SBWCLK PWM pin
+		using ClkPin = TIM1_CH2_PA9_OUT;
+		/// Pulsed data pin, idle low
+		using Dio = AnyOut<Port::PA, 10, Speed::kFast, Level::kLow>;
+		static constexpr Timer::Unit kTimer = Timer::kTim1;
+		static constexpr Timer::Channel kClkCh = Timer::Channel::k2;
+		static constexpr Timer::Channel kTrigACh = Timer::Channel::k1;
+		static constexpr Timer::Channel kTrigBCh = Timer::Channel::k4;
+		static constexpr bool kClkComplementary = false;
+	};
+
+	/// Target voltage measurement: V2REF (PB0) carries VCC/2
+	struct Sense
+	{
+		static constexpr bool kFitted = true;
+		/// Single software-triggered channel of ADC1
+		using AdcSetup = Adc::AnySetup<Adc::AnyConfig,
+			Adc::AnySequence<Adc::Chan<Adc::Unit::k1, 15>>>;
+		/// ADC full-scale reference (VDDA)
+		static constexpr uint32_t kAdcRef_mV = 3300;
+		/// Ratio of the resistor divider
+		static constexpr uint32_t kDivider = 2;
+	};
+
+	/// Target supply: PWM_VT (PB9) into a 47k/10uF RC filter and a voltage follower.
+	/// The DAC output (PA4) is on the same GEN_VT net and stays Hi-Z (analog).
+	///
+	/// "Off" is an actively driven low level. A Hi-Z PWM_VT turns the supply ON at 3.3 V,
+	/// because R1 pulls GEN_VT up to +3V3.
+	struct Drive
+	{
+		static constexpr bool kFitted = true;
+		/// Output at 100% PWM duty
+		static constexpr uint32_t kMax_mV = 3300;
+		/// `power auto`: lowest level copied to the output (minimum supply of the buffers)
+		static constexpr uint32_t kMin_mV = 1800;
+		/// `power auto`: a measurement below this level is not a usable reference
+		static constexpr uint32_t kValid_mV = 1600;
+		/// `power auto`: level driven when there is no usable reference
+		static constexpr uint32_t kFallback_mV = 3300;
+		/// Level driven on connect when the target has no supply
+		static constexpr uint32_t kDefault_mV = 3000;
+
+		/// Output pin, routed to the timer
+		using Pin = PWM_VT;
+		/// Free-running; the period is kMax_mV, so that CCR = millivolts. The 17 kHz
+		/// carrier is far above the 0.34 Hz corner of the filter: ripple is negligible.
+		using PwmTimer = Timer::Any<
+			Timer::InternalClock_Hz<Timer::kTim4, SysClk, 20000u * kMax_mV>,
+			Timer::Mode::kUpCounter, kMax_mV - 1, /*buffered=*/true>;
+		using Pwm = Timer::AnyOutputChannel<PwmTimer, Timer::Channel::k4,
+			Timer::OutMode::kPWM1, Timer::Output::kEnabled, Timer::Output::kDisabled,
+			/*preload=*/true>;
+	};
+};

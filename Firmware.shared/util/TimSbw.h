@@ -13,11 +13,10 @@ Two dedicated classes, as WaveJtag.h splits Generator (single-port) vs
 GeneratorSTLinkPWM (split-port):
 
   - **TimSbwSTLink** — the single-pin / un-buffered path (STLinkV2 PB14):
-    direction is a *separate* full-CRH DMA, read-back on PB12. The only SBW path
-    built today (bluepill is OPT_SBW_IMPL_OFF, g431 builds no SBW). Acquires a full
+    direction is a *separate* full-CRH DMA, read-back on PB12. Acquires a full
     device identify up to the 1.5 MHz grade.
-  - **TimSbw** — the buffered/mux ("direction-switch") path: a PLACEHOLDER, not
-    implemented (every buffered board is OPT_SBW_IMPL_OFF).
+  - **TimSbw** — the buffered/mux ("direction-switch") path, built for
+    target.bluepill. Not yet validated on hardware.
 
 Companion to DtrigJtag. Design doc: .claude/docs/drivers/TIM_SBW_DRIVER.md.
 
@@ -75,16 +74,6 @@ sovereign" in TIM_SBW_DRIVER.md.
 
 #include "JtagFrame.h"
 
-// Compare→DMA→register latency band (ns) — places the TDO sample (see kPhaseSample_).
-// Normally provided by stdproj.h/platform.h (per-MCU, from OPT_TEST_TIM_DMA_TIMING_);
-// these fallbacks keep TimSbw.h self-contained. GD32F103 measured 135..180 ns.
-#ifndef OPT_SBW_DMA_LAT_MAX_NS
-#  define OPT_SBW_DMA_LAT_MAX_NS 180
-#endif
-#ifndef OPT_SBW_DMA_LAT_MIN_NS
-#  define OPT_SBW_DMA_LAT_MIN_NS 135
-#endif
-
 
 namespace TimSbw_ns
 {
@@ -133,7 +122,7 @@ namespace TimSbw_ns
 template <
 	typename SysClk, const Bmt::Timer::Unit kTim, const Bmt::Timer::Channel kSbwClk, const Bmt::Timer::Channel kSbwDataTrig, const Bmt::Timer::Channel kSbwSampleTrig, typename SbwDioOut, typename SbwDioIn, typename DirPolicy, const uint32_t kFreq, JtagFrame::Scan kScan, JtagFrame::NumBits kNumBits, const bool kCmpComplementary = true, const Bmt::Timer::Channel kSbwDirTrig = Bmt::Timer::Channel::k3, const uint16_t kMult = 24 ///< timer ticks per SBW wire-cycle (even → clean kPhaseClk_=12; see kTimerMultiplier_)
 	,
-	const uint16_t kLatMaxNs = OPT_SBW_DMA_LAT_MAX_NS ///< worst-case compare→DMA→reg latency (ns); places the TDO sample
+	const uint16_t kLatMaxNs = Board::kFeatures.sbwDmaLatMax_ns ///< worst-case compare→DMA→reg latency (ns); places the TDO sample
 	>
 class TimSbwSTLink
 {
@@ -190,7 +179,7 @@ class TimSbwSTLink
 	//       before the SBWCLK fall; a bigger multiplier widens that head-room.
 	// Default 24 (the kMult template default): even, so kPhaseClk_ = 12 gives a clean
 	// 50 % duty and the cycle counts in easy multiples. It is bench-proven to the top
-	// SBW grade (1.4 MHz acquires a full G2xx3 identify). The OPT_SBW_TDO_SETTLE_SWEEP_
+	// SBW grade (1.4 MHz acquires a full G2xx3 identify). The Startup::kSbwTdoSettle
 	// bench mode instantiates with a much larger kMult (e.g. 64) at a low wire frequency
 	// to get fine sub-tick resolution on the TDO settle measurement.
 	static constexpr uint16_t kTimerMultiplier_ = kMult;
@@ -359,7 +348,7 @@ class TimSbwSTLink
 
 	// ── Compile-time checks ──────────────────────────────────────────────────
 	static_assert(kSbwCycles <= 128,
-				  "SBW scan too long for ping-pong buffers — increase OPT_SBW_BUFFER_CNT_");
+				  "SBW scan too long for ping-pong buffers — increase SbwDev::kBufSize_");
 	static_assert(CycleTimer::HasRepetitionCounter(),
 				  "TimSbw requires an advanced timer with repetition counter (TIM1)");
 	static_assert(DataDma::kChan_ != SampleDma::kChan_,
@@ -404,7 +393,7 @@ class TimSbwSTLink
 	/// Override the TDO sample compare at runtime (the only phase that benefits
 	/// from per-grade tuning — see SBW_SPEED_TIMING_MODEL.md). Persists across
 	/// Start() (which does not re-run SetPhases), so it stays until the next
-	/// Init()/SetPhases(). Used by the OPT_SBW_TDO_SETTLE_SWEEP_ bench probe to
+	/// Init()/SetPhases(). Used by the Startup::kSbwTdoSettle bench probe to
 	/// walk the sample point across the low phase. The effective sample lands
 	/// ~L (DMA latency) after this compare.
 	static ALWAYS_INLINE void SetSampleCompare(uint16_t cmp)
@@ -667,7 +656,7 @@ class TimSbwSTLink
 	// ─────────────────────────────────────────────────────────────────────────
 
 	/**
-	 * BENCH DIAG, gated by OPT_SBWDEV_DUMP_READ_PHASE (default 0 — see platform.h
+	 * BENCH DIAG, gated by Features::fSbwDumpReadPhase (default 0 — see platform.h
 	 * / stdproj.h). Dumps the read-phase sample buffer over TRACESWO. SampleDma
 	 * captures the WHOLE GPIOB->IDR every cycle,
 	 * so this is an internal logic analyzer with exact cycle/phase alignment —
@@ -718,9 +707,8 @@ class TimSbwSTLink
 		}
 		else
 		{
-#if OPT_SBWDEV_DUMP_READ_PHASE
-			DumpReadPhase(sample_buf);		// BENCH DIAG — gated by OPT_SBWDEV_DUMP_READ_PHASE
-#endif
+			if constexpr (Board::kFeatures.fSbwDumpReadPhase)
+				DumpReadPhase(sample_buf);		// bench diagnostic
 			uint32_t out = 0;
 			for (uint8_t i = kFirstPayloadBit; i < kPastPayloadBit; ++i)
 			{
@@ -805,7 +793,7 @@ public:
 	// by the crystal-exact timer, NOT by the absolute DMA lag — the lag delays both edges
 	// equally and cancels from the interval. The only residual term is the timer→DMA
 	// request JITTER, bench-measured at ~45 ns on the Geehy GD32F103 (lag 145 ns avg /
-	// 180 ns worst; OPT_TEST_TIM_DMA_TIMING_ → TIM_DMA_TIMING_PROBE.md). That jitter is the
+	// 180 ns worst; Startup::kTimDmaTiming → TIM_DMA_TIMING_PROBE.md). That jitter is the
 	// characterised, accepted safety margin on the half-wave; the design rule enforced
 	// below is nominal half-wave (= the timer period) ≥ the FTG max-frequency half-wave.
 	// The chunk-boundary idle only LENGTHENS a half-wave, never shortens it. The half-wave
@@ -927,7 +915,7 @@ public:
 template <
 	typename SysClk, const Bmt::Timer::Unit kTim, const Bmt::Timer::Channel kSbwClk, const Bmt::Timer::Channel kSbwDataTrig, const Bmt::Timer::Channel kSbwSampleTrig, typename SbwDioOut, typename SbwDioIn, typename DirPolicy, const uint32_t kFreq, JtagFrame::Scan kScan, JtagFrame::NumBits kNumBits, const bool kCmpComplementary = true, const Bmt::Timer::Channel kSbwDirTrig = Bmt::Timer::Channel::k3 /* UNUSED on the buffered path */, const uint16_t kMult = 24
 	,
-	const uint16_t kLatMaxNs = OPT_SBW_DMA_LAT_MAX_NS
+	const uint16_t kLatMaxNs = Board::kFeatures.sbwDmaLatMax_ns
 	>
 class TimSbw
 {
@@ -1019,7 +1007,7 @@ class TimSbw
 
 	// ── Compile-time checks ──────────────────────────────────────────────────
 	static_assert(kSbwCycles <= 128,
-				  "SBW scan too long for ping-pong buffers — increase OPT_SBW_BUFFER_CNT_");
+				  "SBW scan too long for ping-pong buffers — increase SbwDev::kBufSize_");
 	static_assert(CycleTimer::HasRepetitionCounter(),
 				  "TimSbw requires an advanced timer with repetition counter (TIM1)");
 	static_assert(DataDma::kChan_ != SampleDma::kChan_,
@@ -1223,7 +1211,7 @@ class TimSbw
 	// Result decoding
 	// ─────────────────────────────────────────────────────────────────────────
 
-	/// BENCH DIAG, gated by OPT_SBWDEV_DUMP_READ_PHASE. Dumps the bus-drive bit and
+	/// BENCH DIAG, gated by Features::fSbwDumpReadPhase. Dumps the bus-drive bit and
 	/// the read-back bit per cycle over TRACESWO (grouped in 3s = one JTAG bit).
 	static void DumpReadPhase(const uint32_t* sample_buf)
 	{
@@ -1249,9 +1237,8 @@ class TimSbw
 		}
 		else
 		{
-#if OPT_SBWDEV_DUMP_READ_PHASE
-			DumpReadPhase(sample_buf);
-#endif
+			if constexpr (Board::kFeatures.fSbwDumpReadPhase)
+				DumpReadPhase(sample_buf);		// bench diagnostic
 			uint32_t out = 0;
 			for (uint8_t i = kFirstPayloadBit; i < kPastPayloadBit; ++i)
 			{

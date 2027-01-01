@@ -125,7 +125,7 @@ private:
 #### Preprocessor Macros
 - **ALL_CAPS** with underscores:
   ```cpp
-  #define OPT_JTAG_IMPLEMENTATION
+  #define OPT_SBW_IMPLEMENTATION OPT_SBW_IMPL_TIM
   #define MAX_BUFFER_SIZE 1024
   #define DEVICE_FLAG_JTAG 0x01
   ```
@@ -456,21 +456,22 @@ When extending or customizing BMT templates:
 - **Concise technical messages**:
   ```cpp
   #error Missing OPT_JTAG_DMA_ISR definition
-  #error Platform.h must define JTAG implementation
   #error Unsupported chip architecture
   ```
 
 ### 9.2 Preprocessor Organization
 - **Group related definitions** with block comments
-- **Use `#ifdef`/`#ifndef`** for feature toggles
+- **Board settings and feature toggles** are `constexpr` members of `Board`, tested with
+  `if constexpr` (see `Firmware.shared/config/BoardConfig.h`)
+- **Use `#if`/`#ifdef`** only to exclude whole files or for macros set by the build system
 - **Avoid deep nesting** of preprocessor directives
 
 **Example:**
 ```cpp
-// BLOCK: OPT_JTAG_IMPLEMENTATION values
-#define OPT_JTAG_IMPL_OFF            0
-#define OPT_JTAG_IMPL_DTRIG          5
-// ENDBLOCK: OPT_JTAG_IMPLEMENTATION values
+// BLOCK: OPT_SBW_IMPLEMENTATION values
+#define OPT_SBW_IMPL_OFF             0
+#define OPT_SBW_IMPL_TIM             5
+// ENDBLOCK: OPT_SBW_IMPLEMENTATION values
 ```
 
 ### 9.3 Static Assertions

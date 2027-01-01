@@ -62,9 +62,7 @@ struct DieInfoEx : public DieInfo
 		, kFull
 	};
 	MatchLevel Match(const DieInfo &qry) const;
-#if OPT_DEBUG_SCORE_SYSTEM || defined(OPT_IMPLEMENT_TEST_DB)
 	int GetMaxLevel() const;
-#endif
 };
 
 

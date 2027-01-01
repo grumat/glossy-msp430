@@ -1,9 +1,5 @@
 #pragma once
 
-// OPT_MULTIPROCESS and OPT_SHORT_QUERY_REPLY default in stdproj.h (override in a
-// target's platform.h). stdproj.h is the precompiled header, so both are defined
-// before this header is parsed.
-
 class Parser;
 class GdbData;
 struct MemInfo;
@@ -27,6 +23,17 @@ protected:
 	};
 
 protected:
+	/// Command table entry of an optional command: `fn` is referenced, and so linked
+	/// into the image, only when the command is enabled
+	template <bool kEnabled, CmdHandler fn>
+	static consteval CmdHandler Optional()
+	{
+		if constexpr (kEnabled)
+			return fn;
+		else
+			return nullptr;
+	}
+
 	int ProcessCommand(char *buf, int len);
 	void ReaderLoop();
 
@@ -43,13 +50,9 @@ protected:
 	int Run(Parser &parser);
 	int RunFinalStatus();
 	int SendSupported(Parser &parser);
-#if OPT_MEMORY_MAP
 	int HandleXfer(Parser &parser) DEBUGGABLE;
-#endif
-#if OPT_MULTIPROCESS
 	int SendThreadList(Parser &parser);
 	int SendThreadListClose(Parser &parser);
-#endif
 	int RestartProgram();
 	int SetBreakpoint(Parser &parser);
 	int SendC(Parser &parser);

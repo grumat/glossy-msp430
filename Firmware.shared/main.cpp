@@ -4,26 +4,26 @@
 #include "drivers/TargetPower.h"
 #include "util/ChipProfile.h"
 #include "util/crc32.h"
+#include "util/TimDmaTiming.h"
 #include <main.inl>
 
-#if OPT_TEST_TIM_DMA_TIMING_
-#include "util/TimDmaTiming.h"
-/// Bench-only timer→DMA latency probe (driver-decoupled). The enabling target's
-/// platform.h supplies the resource bundle (timer, SBWCLK PWM channel, two
-/// frozen-compare DMA-trigger channels, the SBWCLK AF pin and the pulsed data pin)
-/// under #if OPT_TEST_TIM_DMA_TIMING_. 1 MHz wire clock — a round number near the SBW
-/// ceiling. See util/TimDmaTiming.h.
-using TimDmaTimingProbe = TimDmaTiming_ns::TimDmaTiming<
-	SysClk, kTimDmaTimer, kTimDmaClkCh, kTimDmaTrigACh, kTimDmaTrigBCh,
-	TimDmaTimingClkPin, TimDmaTimingDio,
-	OPT_TEST_TIM_DMA_TIMING_, OPT_TEST_TIM_DMA_MULT, 1000000UL, kTimDmaClkCmpComplementary>;
-#endif
+
+/// Runs the timer→DMA latency probe with the board's Board::DmaProbe resources.
+/// 1 MHz wire clock: a round number near the SBW ceiling.
+template <typename P>
+static inline void RunDmaProbe()
+{
+	using Probe = TimDmaTiming_ns::TimDmaTiming<
+		SysClk, P::kTimer, P::kClkCh, P::kTrigACh, P::kTrigBCh
+		, typename P::ClkPin, typename P::Dio
+		, Board::kFeatures.fDmaProbeSwap ? 2 : 1, Board::kFeatures.dmaProbeMult
+		, 1000000UL, P::kClkComplementary>;
+	Probe::Run();
+}
 
 
-#if OPT_GDB_IMPLEMENTATION != OPT_GDB_IMPL_VCP
 //! Instance of UART handler
 UsartGdbDriver gUartGdb;
-#endif
 
 
 /// Initializes uC peripherals
@@ -42,7 +42,7 @@ extern "C" void SystemInit()
 	PeripheralEnabler::Init();
 
 	// SWD pins
-#if STM32F103xB
+#ifdef STM32F103xB
 	AfSwd3::Enable();
 #endif
 	// BMT initialization
@@ -72,11 +72,10 @@ extern "C" int main()
 {
 	Trace() << "\n\nGlossy MSP430 " GLOSSY_FW_VERSION "\nStarting...\n";
 
-#if OPT_TEST_TIM_DMA_TIMING_
 	// Bench mode: emit the timer→DMA latency burst for the logic analyzer and halt.
 	// Never returns (single-shot, like DoLogicAnalyzerTest()).
-	TimDmaTimingProbe::Run();
-#endif
+	if constexpr (Board::kFeatures.startup == Startup::kTimDmaTiming)
+		RunDmaProbe<Board::DmaProbe>();
 
 #ifdef OPT_IMPLEMENT_TEST_DB
 	TestDB();
@@ -89,42 +88,41 @@ extern "C" int main()
 	// Bring up the target-voltage sense ADC (no-op on probes without sense).
 	TargetPower::Init();
 
-#if OPT_BARE_RUN_ != OPT_BARE_RUN_GDB
-	// ── Bench detect-only mode (no GDB) ──────────────────────────────────────
-	// Autonomously acquire the target on the configured transport and report it
-	// over SWO trace, looping so MCUs can be hot-swapped on the bench. Open()
-	// already emits the identify trace + "Device:" line (+ the full memory map
-	// in DEBUG builds), so no GDB host is needed to see the result.
-#if OPT_BARE_RUN_ == OPT_BARE_RUN_SBW
-	gTapMcu.SetTransport(TapMcu::Transport::kSbw);
-	Trace() << "Bare detect mode (SBW) - no GDB\n";
-#else
-	gTapMcu.SetTransport(TapMcu::Transport::kJtag);
-	Trace() << "Bare detect mode (JTAG) - no GDB\n";
-#endif
-	while (true)
+	if constexpr (Board::kFeatures.IsDetectStartup())
 	{
-		Trace() << "\n--- scanning ---\n";
-		if (gTapMcu.Open())
+		// ── Bench detect-only mode (no GDB) ──────────────────────────────────
+		// Autonomously acquire the target on the configured transport and report it
+		// over SWO trace, looping so MCUs can be hot-swapped on the bench. Open()
+		// already emits the identify trace + "Device:" line (+ the full memory map
+		// in DEBUG builds), so no GDB host is needed to see the result.
+		constexpr bool kSbw = Board::kFeatures.IsSbwStartup();
+		gTapMcu.SetTransport(kSbw ? TapMcu::Transport::kSbw : TapMcu::Transport::kJtag);
+		Trace() << "Bare detect mode (" << (kSbw ? "SBW" : "JTAG") << ") - no GDB\n";
+		while (true)
 		{
-			SetLedState(LedState::red);		// target found / attached
-			gTapMcu.Close();				// release so the part can be swapped
+			Trace() << "\n--- scanning ---\n";
+			if (gTapMcu.Open())
+			{
+				SetLedState(LedState::red);		// target found / attached
+				gTapMcu.Close();				// release so the part can be swapped
+			}
+			else
+			{
+				SetLedState(LedState::green);	// nothing detected
+				Trace() << "No target detected\n";
+			}
+			StopWatch().Delay<Timer::Msec(1000)>();
 		}
-		else
-		{
-			SetLedState(LedState::green);	// nothing detected
-			Trace() << "No target detected\n";
-		}
-		StopWatch().Delay<Timer::Msec(1000)>();
 	}
-#else
-	Gdb gdb;
-	while (true)
+	else
 	{
-		StopWatch().Delay<Timer::Msec(10)>();
-		gdb.Serve();
+		Gdb gdb;
+		while (true)
+		{
+			StopWatch().Delay<Timer::Msec(10)>();
+			gdb.Serve();
+		}
 	}
-#endif
 	return 0;
 }
 

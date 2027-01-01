@@ -5,61 +5,7 @@ using namespace Bmt::Timer;
 
 
 // Combined ping-pong buffer for autonomous read/write — one Step() per frame.
-#if OPT_BUFFER_LAYOUT_ == OPT_BUFFER_LAYOUT_PAIR
-AnyPingPongBuffer2<FrameBufEleType, JtagDev::kBufSize_, FrameBufEleType, JtagDev::kBufSize_> JtagDev::buf;
-#elif OPT_BUFFER_LAYOUT_ == OPT_BUFFER_LAYOUT_TRIPLE
-AnyPingPongBuffer3<FrameBufEleType, JtagDev::kBufSize_, FrameBufEleType, JtagDev::kBufSize_, uint32_t, JtagDev::kBufSize_> JtagDev::buf;
-#endif
-
-
-#if OPT_TEST_WITH_LOGIC_ANALYZER_
-void JtagDev::DoLogicAnalyzerTest()
-{
-	WATCHPOINT();
-	OnConnectJtag(BusSpeed::kSlowest);
-	OnEnterTap(true);
-	OnResetTap();
-
-	//					MSP430F5418A	MSP430F1611
-	//			0xA8		0x91			0x89
-	Debug() << f::Xw(OnIrShift(Ir::kCntrlSigRelease), 2)
-		<< '\n'
-		;
-	//			0xA8		0x91			0x89
-	Debug() << f::Xw(OnIrShift(Ir::kCntrlSigRelease), 2)
-		<< '\n'
-		;
-	//			0xAAAA		0x5555			0x5555
-	Debug() << f::Xw(OnDrShift16(0xAAAA), 4)
-		<< '\n'
-		;
-	//			0x12345		0x091A2			0x091A2
-	Debug() << f::Xw(OnDrShift20(0x12345), 5)
-		<< '\n'
-		;
-	//			0x12345789	0x091a2bc4		0x091a2bc4
-	Debug() << f::Xw(OnDrShift32(0x12345789), 8)
-		<< '\n'
-		;
-#if 0
-	OnFlashTclk(9);
-	//			0xA8		0x??			0x54
-	Debug() << f::Xw(OnDrShift8(E2I(Ir::kCntrlSigRelease)), 2)
-		<< '\n'
-		;
-#endif
-
-	for (int i = 0; i < 100; ++i)
-		__NOP();
-	// Hardware buffers in tri-state
-	WATCHPOINT();
-	SetBusState(BusState::kStandby);
-	JtagOff::SetupPinMode();
-	assert(false);
-	while (1)
-		__WFI();
-}
-#endif // OPT_TEST_WITH_LOGIC_ANALYZER_
+AnyPingPongBuffer2<uint8_t, JtagDev::kBufSize_, uint8_t, JtagDev::kBufSize_> JtagDev::buf;
 
 
 /*!

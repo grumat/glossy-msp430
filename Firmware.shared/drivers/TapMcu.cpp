@@ -66,8 +66,8 @@ bool TapMcu::Open()
 	TargetPower::EnsurePowered();
 
 	// Runtime transport pick (#4/#15/#46): transport_ is set by the GDB monitor
-	// jtag_scan / sbw_scan commands, defaulting from the legacy compile-time lever
-	// OPT_HARD_SELECT_SBW_TMP. SelectActiveDriver points gPlayer.pItf at the
+	// jtag_scan / sbw_scan commands, defaulting from Features::fDefaultSbw.
+	// SelectActiveDriver points gPlayer.pItf at the
 	// matching driver, or fails if that transport is not compiled in.
 	if (!SelectActiveDriver())
 	{
@@ -164,8 +164,8 @@ bool TapMcu::InitDevice()
 		// is NOT applied to a device that already answers with a valid ID — doing so was the
 		// bug that broke CoreIP/hung the transport (issues #19/#20). FR5994 returns a valid
 		// 0x99 on the normal entry, so it takes the fast path and never arms the mailbox.
-		// The fallback itself is UNPROVEN and compiled out by default
-		// (OPT_MSP430_MAGIC_PATTERN_ACQ, see stdproj.h).
+		// The fallback itself is UNPROVEN and off by default
+		// (Features::fMagicPatternAcq).
 
 		// --- Attempt 1: normal entry (RST high). "Connect → reset high → entry → reset TAP
 		//     → instruction shift to get JTAG-ID" (Figure 2-16, first half). ---
@@ -184,36 +184,37 @@ bool TapMcu::InitDevice()
 		if (coreId_.IsMSP430())
 			break;								// valid ID on the normal entry -> done
 
-#if OPT_MSP430_MAGIC_PATTERN_ACQ
-		// UNPROVEN acquisition path: no validated bench case exercises this fallback
-		// successfully. Gated behind OPT_MSP430_MAGIC_PATTERN_ACQ (default 0, see stdproj.h).
-		//
-		// MagicPattern (TI MagicPattern.c): the value written to the JTAG mailbox during
-		// acquisition so the device's boot code stays halted under JTAG instead of running
-		// on into LPM4. A blank device auto-enters LPM4 on reset (slau272d), which leaves
-		// the device-descriptor / boot-ROM at 0x1A00 reading back as vacant 0x3FFF — issue #19.
-		static constexpr uint16_t MAGIC_PATTERN = 0xA55A;
+		if constexpr (Board::kFeatures.fMagicPatternAcq)
+		{
+			// UNPROVEN acquisition path: no validated bench case exercises this fallback
+			// successfully.
+			//
+			// MagicPattern (TI MagicPattern.c): the value written to the JTAG mailbox during
+			// acquisition so the device's boot code stays halted under JTAG instead of running
+			// on into LPM4. A blank device auto-enters LPM4 on reset (slau272d), which leaves
+			// the device-descriptor / boot-ROM at 0x1A00 reading back as vacant 0x3FFF — issue #19.
+			static constexpr uint16_t MAGIC_PATTERN = 0xA55A;
 
-		// --- Attempt 2: MagicPattern fallback (Figure 2-16, RST-low branch). Reached only
-		//     when the normal entry returned an invalid ID — a running/blank part that
-		//     dropped into LPM4. Hold the device in reset, feed 0xA55A to the JTAG mailbox so
-		//     the BootCode sends it to LPM4 (no user code runs), then re-enter with RST high.
-		//     NOTE (#20): the RSTHIGH second open currently de-latches the single-pin SBW DR
-		//     path on the in-bring-up TimSbw transport — it fails GRACEFULLY here (invalid ID
-		//     -> retry/abort, no hang, because there is no mid-sequence OnConnectJtag/ApplySpeed
-		//     UG), and will be revisited when the transport matures. ---
-		gPlayer.pItf->OnReleaseJtag();
-		gPlayer.pItf->OnConnectJtag(speed);
-		gPlayer.pItf->OnEnterTap(true);			// RST low - device held in reset
-		gPlayer.pItf->OnResetTap();
-		gPlayer.i_WriteJmbIn16(MAGIC_PATTERN);		// best-effort (returns false on timeout)
-		gPlayer.pItf->OnEnterTap(false);			// re-enter, RST high
-		gPlayer.pItf->OnResetTap();
-		coreId_.jtagId = (JtagId)(uint8_t)gPlayer.IR_Shift(Ir::kCntrlSigCapture);
-		// break if a valid JTAG ID is being returned
-		if (coreId_.IsMSP430())
-			break;
-#endif // OPT_MSP430_MAGIC_PATTERN_ACQ
+			// --- Attempt 2: MagicPattern fallback (Figure 2-16, RST-low branch). Reached only
+			//     when the normal entry returned an invalid ID — a running/blank part that
+			//     dropped into LPM4. Hold the device in reset, feed 0xA55A to the JTAG mailbox so
+			//     the BootCode sends it to LPM4 (no user code runs), then re-enter with RST high.
+			//     NOTE (#20): the RSTHIGH second open currently de-latches the single-pin SBW DR
+			//     path on the in-bring-up TimSbw transport — it fails GRACEFULLY here (invalid ID
+			//     -> retry/abort, no hang, because there is no mid-sequence OnConnectJtag/ApplySpeed
+			//     UG), and will be revisited when the transport matures. ---
+			gPlayer.pItf->OnReleaseJtag();
+			gPlayer.pItf->OnConnectJtag(speed);
+			gPlayer.pItf->OnEnterTap(true);			// RST low - device held in reset
+			gPlayer.pItf->OnResetTap();
+			gPlayer.i_WriteJmbIn16(MAGIC_PATTERN);		// best-effort (returns false on timeout)
+			gPlayer.pItf->OnEnterTap(false);			// re-enter, RST high
+			gPlayer.pItf->OnResetTap();
+			coreId_.jtagId = (JtagId)(uint8_t)gPlayer.IR_Shift(Ir::kCntrlSigCapture);
+			// break if a valid JTAG ID is being returned
+			if (coreId_.IsMSP430())
+				break;
+		}
 
 		// --- MSP430i20xx (jtag_id 0x89) acquisition is NOT handled here yet (#43).
 		//     That family needs a BSL Entry Sequence (RST/TEST pulse train -> LPM4)
@@ -852,7 +853,7 @@ void TapMcu::ShowDeviceType()
 	// the full memory map. The GDB monitor path (chipinfo) requests the full map
 	// regardless of build via PrintChipInfo(..., true).
 	Trace msg;
-#if DEBUG
+#ifdef DEBUG
 	PrintChipInfo(msg, /*full=*/true);
 #else
 	PrintChipInfo(msg, /*full=*/false);

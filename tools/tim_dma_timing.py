@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Analyze a logic-analyzer capture from the OPT_TEST_TIM_DMA_TIMING firmware probe.
+"""Analyze a logic-analyzer capture from the Startup::kTimDmaTiming firmware probe.
 
 The probe (Firmware.shared/util/TimDmaTiming.h) emits 100 repetitions of:
 
@@ -15,8 +15,8 @@ Two quantities are extracted per repetition, then summarized statistically:
   * t_gap  = (second SBWDIO edge) - (first SBWDIO edge)
              -> the gap between the two concurrently-triggered DMA channels.
 
-Run the firmware once with OPT_TEST_TIM_DMA_TIMING=1 (normal channel order) and once
-with =2 (swapped set/reset roles), capturing SBWCLK + SBWDIO each time. SBWDIO pulses
+Run the firmware once with Features::fDmaProbeSwap = false (mode 1, normal channel order)
+and once with true (mode 2, swapped set/reset roles), capturing SBWCLK + SBWDIO each time. SBWDIO pulses
 HIGH in mode 1 and LOW in mode 2; this script keys off the SBWCLK falling edge and the
 *next two SBWDIO transitions*, so it is polarity-agnostic and handles both runs.
 

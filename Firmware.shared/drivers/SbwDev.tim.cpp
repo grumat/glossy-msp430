@@ -81,24 +81,22 @@ using TimSbwInit_3 = TimSbwImpl<SBW_Speed_3, Scan::kDR, NumBits::k8>;
 using TimSbwInit_4 = TimSbwImpl<SBW_Speed_4, Scan::kDR, NumBits::k8>;
 using TimSbwInit_5 = TimSbwImpl<SBW_Speed_5, Scan::kDR, NumBits::k8>;
 
-#if OPT_SBW_TDO_SETTLE_SWEEP_
 // High-multiplier / low-frequency instance for the TDO read-settle sweep. The
 // large kMult gives fine sub-tick resolution and the low wire frequency a long
-// low phase to walk the sample point across (see stdproj.h + the doc).
+// low phase to walk the sample point across (see Features::sbwSettleMult + the doc).
 template <Scan S, NumBits N>
 using TimSbwSweep = std::conditional_t<
 	kWaveSbwSeparateDirDma,
 	TimSbwSTLink<
 		  SysClk, kWaveSbwTimer, kWaveSbwClk, kWaveSbwDataTrig, kWaveSbwSampleTrig
-		, SBWDIO, SBWDIO_In, SbwDirPolicy, OPT_SBW_TDO_SETTLE_FREQ, S, N
-		, kWaveSbwCmpComplementary, kWaveSbwDirTrig, OPT_SBW_TDO_SETTLE_MULT>,
+		, SBWDIO, SBWDIO_In, SbwDirPolicy, Board::kFeatures.sbwSettle_Hz, S, N
+		, kWaveSbwCmpComplementary, kWaveSbwDirTrig, Board::kFeatures.sbwSettleMult>,
 	TimSbw<
 		  SysClk, kWaveSbwTimer, kWaveSbwClk, kWaveSbwDataTrig, kWaveSbwSampleTrig
-		, SBWDIO, SBWDIO_In, SbwDirPolicy, OPT_SBW_TDO_SETTLE_FREQ, S, N
-		, kWaveSbwCmpComplementary, kWaveSbwDirTrig, OPT_SBW_TDO_SETTLE_MULT>
+		, SBWDIO, SBWDIO_In, SbwDirPolicy, Board::kFeatures.sbwSettle_Hz, S, N
+		, kWaveSbwCmpComplementary, kWaveSbwDirTrig, Board::kFeatures.sbwSettleMult>
 >;
 using SweepIr8 = TimSbwSweep<Scan::kIR, NumBits::k8>;
-#endif
 
 
 // ── Static storage (mirrors JtagDev.dtrig.cpp s_have_in_flight_) ──
@@ -182,12 +180,10 @@ void SbwDev::OnConnectJtag(BusSpeed speed)
 	// it has put the SBW pins in their driven mode), which always follows this call
 	// and is also re-entered directly on the RstLow->RstHigh retry with no
 	// intervening OnConnectJtag.
-#if OPT_SBW_TDO_SETTLE_SWEEP_
-	DoTdoSettleSweep();		// bench probe — enters TAP, sweeps, halts (never returns)
-#endif
-#if OPT_SBW_TEST_WITH_LOGIC_ANALYZER_
-	DoLogicAnalyzerTest();	// bench probe — emits reference + flash-TCLK waveform, halts (never returns)
-#endif
+	if constexpr (Board::kFeatures.startup == Startup::kSbwTdoSettle)
+		DoTdoSettleSweep();		// bench probe — enters TAP, sweeps, halts (never returns)
+	if constexpr (Board::kFeatures.startup == Startup::kSbwLaWaveform)
+		DoLogicAnalyzerTest();	// bench probe — emits reference + flash-TCLK waveform, halts (never returns)
 }
 
 
@@ -249,12 +245,10 @@ void SbwDev::OnResetTap()
 }
 
 
-#if OPT_SBW_TDO_SETTLE_SWEEP_
-
 // Synchronous IR(CNTRL_SIG_CAPTURE) read on the sweep instance. Every MSP430 IR
 // scan auto-presents the JTAG ID on TDO, so the returned byte is the JTAG ID —
 // a fixed, known 8-bit stimulus exercising both TDO edge polarities.
-static uint8_t SweepReadId()
+[[maybe_unused]] static uint8_t SweepReadId()
 {
 	uint32_t* tx = SbwDev::buf.GetNext1();
 	SweepIr8::RenderTransaction(tx, s_sbw_tclk_high, E2I(Ir::kCntrlSigCapture));
@@ -271,7 +265,7 @@ static uint8_t SweepReadId()
 // effectively AT the fall — letting us resolve even a tiny settle on fast chips,
 // down to the latency jitter floor. eff = (compare offset from fall) + L; the
 // first phase that reads reliably gives T_settle ≈ eff_lo there.
-void SbwDev::DoTdoSettleSweep()
+inline void SbwDev::DoTdoSettleSweep()
 {
 	// Bus is up (OnConnectJtag). Enter SBW + reset TAP to RTI on the normal
 	// instance (geometry-independent), then switch TIM1 to the fine sweep geometry.
@@ -283,9 +277,9 @@ void SbwDev::DoTdoSettleSweep()
 	constexpr uint16_t kCyc = SweepIr8::kCycleTicks_;
 	constexpr uint16_t kClk = SweepIr8::kPhaseClk_;			// SBWCLK fall = the anchor
 	constexpr uint32_t kTickNs = static_cast<uint32_t>(1000000000ull
-			/ (static_cast<uint64_t>(OPT_SBW_TDO_SETTLE_MULT) * OPT_SBW_TDO_SETTLE_FREQ));
+			/ (static_cast<uint64_t>(Board::kFeatures.sbwSettleMult) * Board::kFeatures.sbwSettle_Hz));
 	constexpr uint16_t kLmaxTk = static_cast<uint16_t>(
-			(OPT_SBW_DMA_LAT_MAX_NS + kTickNs - 1) / kTickNs);	// ceil(Lmax / tick)
+			(Board::kFeatures.sbwDmaLatMax_ns + kTickNs - 1) / kTickNs);	// ceil(Lmax / tick)
 
 	auto emit_id = [](uint8_t v) {
 		const char* h = "0123456789abcdef";
@@ -301,11 +295,11 @@ void SbwDev::DoTdoSettleSweep()
 	for (int i = 0; i < 6; ++i)
 		golden = SweepReadId();
 
-	Trace() << "\nSBW TDO settle sweep  mult=" << (int)OPT_SBW_TDO_SETTLE_MULT
-			<< " f=" << (int)OPT_SBW_TDO_SETTLE_FREQ << "Hz tick=" << (int)kTickNs << "ns"
+	Trace() << "\nSBW TDO settle sweep  mult=" << (int)Board::kFeatures.sbwSettleMult
+			<< " f=" << (int)Board::kFeatures.sbwSettle_Hz << "Hz tick=" << (int)kTickNs << "ns"
 			<< " clk@P" << (int)kClk << " golden@P" << (int)kGolden << "=";
 	emit_id(golden);
-	Trace() << " L=" << (int)OPT_SBW_DMA_LAT_MIN_NS << ".." << (int)OPT_SBW_DMA_LAT_MAX_NS << "ns\n"
+	Trace() << " L=" << (int)Board::kFeatures.sbwDmaLatMin_ns << ".." << (int)Board::kFeatures.sbwDmaLatMax_ns << "ns\n"
 			<< "  T_settle = eff_lo at the first ok=full line (band ~ jitter)\n";
 
 	// P from ~Lmax before the fall (effective sample lands at/just after the fall)
@@ -318,7 +312,7 @@ void SbwDev::DoTdoSettleSweep()
 		SweepIr8::SetSampleCompare((uint16_t)P);
 		uint16_t ok = 0;
 		uint8_t last = 0;
-		for (uint16_t m = 0; m < OPT_SBW_TDO_SETTLE_REPS; ++m)
+		for (uint16_t m = 0; m < Board::kFeatures.sbwSettleReps; ++m)
 		{
 			last = SweepReadId();
 			if (last == golden)
@@ -327,9 +321,9 @@ void SbwDev::DoTdoSettleSweep()
 		const int32_t d = (int32_t)P - (int32_t)kClk;			// ticks from the fall
 		const int32_t t = d * (int32_t)kTickNs;					// compare offset (ns)
 		Trace() << "  P" << (int)P << "\td" << (int)d << "\tt" << (int)t
-				<< "\teff" << (int)(t + OPT_SBW_DMA_LAT_MIN_NS)
-				<< ".." << (int)(t + OPT_SBW_DMA_LAT_MAX_NS)
-				<< "\tok" << (int)ok << "/" << (int)OPT_SBW_TDO_SETTLE_REPS
+				<< "\teff" << (int)(t + Board::kFeatures.sbwDmaLatMin_ns)
+				<< ".." << (int)(t + Board::kFeatures.sbwDmaLatMax_ns)
+				<< "\tok" << (int)ok << "/" << (int)Board::kFeatures.sbwSettleReps
 				<< "\tid";
 		emit_id(last);
 		Trace() << "\n";
@@ -340,19 +334,15 @@ void SbwDev::DoTdoSettleSweep()
 		__WFI();
 }
 
-#endif // OPT_SBW_TDO_SETTLE_SWEEP_
-
-
-#if OPT_SBW_TEST_WITH_LOGIC_ANALYZER_
 
 // One-shot SBW reference waveform for a logic analyzer — the SBW analogue of
 // JtagDev::DoLogicAnalyzerTest. Reached from OnConnectJtag on the autonomous SBW open
-// (OPT_STARTUP_SBW_LA_WAVEFORM, no GDB host). Emits a few recognisable IR/DR frames as
+// (Startup::kSbwLaWaveform, no GDB host). Emits a few recognisable IR/DR frames as
 // landmarks, then the flash TCLK-strobe burst — the feature under test (SLAU320AJ
 // §2.2.3.5.2 Fig 2-12: bit-bang TMS slot, SBWTCK held static-high, ~470 kHz SBWDIO
-// pulse train of OPT_SBW_LA_FLASH_PULSES whole TCLK periods, bit-bang TDO slot) — then
+// pulse train of Features::sbwLaFlashPulses whole TCLK periods, bit-bang TDO slot) — then
 // tri-states the bus and halts. WATCHPOINT() brackets the burst as LA trigger markers.
-void SbwDev::DoLogicAnalyzerTest()
+inline void SbwDev::DoLogicAnalyzerTest()
 {
 	WATCHPOINT();
 	OnEnterTap(true);
@@ -366,7 +356,7 @@ void SbwDev::DoLogicAnalyzerTest()
 
 	// ── Feature under test: the flash TCLK-strobe burst. ──
 	WATCHPOINT();						// trigger marker right before the burst
-	OnFlashTclk(OPT_SBW_LA_FLASH_PULSES);
+	OnFlashTclk(Board::kFeatures.sbwLaFlashPulses);
 	WATCHPOINT();						// marker right after
 
 	SbwBusOff();						// tri-state the SBW buffers
@@ -374,8 +364,6 @@ void SbwDev::DoLogicAnalyzerTest()
 	while (true)
 		__WFI();
 }
-
-#endif // OPT_SBW_TEST_WITH_LOGIC_ANALYZER_
 
 
 // ── Async-shift template (one frame, three DMAs) ──────────────────────────────

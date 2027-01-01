@@ -61,7 +61,7 @@ straight to the pin — **~0 ns lag, ~0 ns jitter**. Everything else is **DMA**:
 | direction (CRH, single-pin path only) | DMA | `L` |
 | TDO sample (IDR→mem) | DMA | `L` |
 
-**Measured `L` (Geehy GD32F103, STLinkV2, mult=8, `OPT_TEST_TIM_DMA_TIMING`):**
+**Measured `L` (Geehy GD32F103, STLinkV2, mult=8, `Startup::kTimDmaTiming`):**
 `L = 145 ns avg / 180 ns worst / 135 ns min → 45 ns jitter`. Inter-DMA back-to-back
 gap (two DMAs at the same compare) ≈ **127 ns avg / 155 ns worst**, intrinsic and
 **not** reorderable by channel priority (see the probe doc's mode-1-vs-mode-2 result).
@@ -164,7 +164,7 @@ the rising edge) reaches 1.5 MHz with margin to spare.
 2. ✅ **Early-write driver shipped** at up to 1.5 MHz; per-grade late TDO sample re-placed in
    `ApplySpeed()` via the `LatTicks` `constexpr`. The v2 late-write scheme was tried and
    rejected (see below).
-3. **Re-measure `L` on genuine STM32F103 / G431** with `OPT_TEST_TIM_DMA_TIMING` and re-grade
+3. **Re-measure `L` on genuine STM32F103 / G431** with `Startup::kTimDmaTiming` and re-grade
    `SBW_Speed_*` per board; honour the flash-clock floor already documented (see
    `project_sbw_speed_limit`). The 300 kHz floor keeps the slowest grade above the
    257–476 kHz flash-clock window.
@@ -198,10 +198,9 @@ no shared `bool` switch), the `kSeparateDirDma` template parameter is replaced b
 The split (replacing the `kSeparateDirDma` template `bool`) is a pure refactor preserving the
 early-write behavior, compile-checked in VS.
 
-## Measuring T_settle (`OPT_SBW_TDO_SETTLE_SWEEP`)
+## Measuring T_settle (`Startup::kSbwTdoSettle`)
 
-A default-off bench probe (`stdproj.h` → `SbwDev::DoTdoSettleSweep`, gated by
-`OPT_SBW_TDO_SETTLE_SWEEP`) that measures the read-settle on the attached target with
+A bench startup mode (`Startup::kSbwTdoSettle` → `SbwDev::DoTdoSettleSweep`) that measures the read-settle on the attached target with
 **no external probe**, reusing the SBW read path itself.
 
 **Principle.** The IDR sample DMA latches `~L` (135–180 ns, from the timer→DMA probe)
@@ -223,16 +222,16 @@ below that floor and the read-side wall is **jitter + L**, not settle — confir
 EXP430G2 (≈20–45 ns), so the limit is firmware, not the board.
 
 **Resolution** comes from a high multiplier at a low wire frequency: the probe instantiates
-a dedicated `TimSbwSweep` (`TimSbwSTLink` with `kMult = OPT_SBW_TDO_SETTLE_MULT`, default 64,
-at `OPT_SBW_TDO_SETTLE_FREQ`, default 300 kHz → tick ≈ 52 ns, low phase ≈ 32 steps). Timer
+a dedicated `TimSbwSweep` (`TimSbwSTLink` with `kMult = Features::sbwSettleMult`, default 64,
+at `Features::sbwSettle_Hz`, default 300 kHz → tick ≈ 52 ns, low phase ≈ 32 steps). Timer
 clock = `mult·f` (≈ 19 MHz), well under the 72 MHz ceiling.
 
-**Procedure.** Set `OPT_SBW_TDO_SETTLE_SWEEP=1` **and** `OPT_BARE_RUN=OPT_BARE_RUN_SBW` in
-`target.stlinv2/platform.h`. The latter is the "scan ASAP" backdoor: `main()` does
+**Procedure.** Set `.startup = Startup::kSbwTdoSettle` in `Board::kFeatures` of
+`target.stlinv2/platform.h`. In this mode `main()` does
 `SetTransport(kSbw)` + `Open()` autonomously at power-up, so `OnConnectJtag` (and the probe)
 fires with **no GDB host**. (In the default GDB mode `Open()`/`OnConnectJtag` only run when a
-monitor `sbw_scan`/connect command asks — `OPT_HARD_SELECT_SBW_TMP` now only picks the *default*
-transport for that path, it no longer auto-scans.) Rebuild in VS, attach the target + TRACESWO,
+monitor `sbw_scan`/connect command asks; `Features::fDefaultSbw` picks the
+default transport for that path.) Rebuild in VS, attach the target + TRACESWO,
 power up. The probe enters the TAP, resets, then traces one line per sample phase:
 
 ```
@@ -241,7 +240,7 @@ P<n>  d<ticks-from-fall>  t<ns>  eff<lo..hi ns>  ok<k/N>  id0x<val>
 
 Read down to the first `ok = N/N`; its `eff_lo` is `T_settle`. Verify `golden` equals the
 expected JTAG ID first (a `0xFF` golden = no target / not acquired). Update the `L` band
-(`OPT_SBW_DMA_LAT_MIN/MAX_NS`) per MCU from `OPT_TEST_TIM_DMA_TIMING`. The probe halts after
+(`Features::sbwDmaLatMin_ns` / `sbwDmaLatMax_ns`) per MCU from `Startup::kTimDmaTiming`. The probe halts after
 the sweep.
 
 **Host-side alternative — `tools/sbw_tdo_settle.py`.** If you put an LA on SBWDIO+SBWCLK while
@@ -262,4 +261,4 @@ exists   :  T/2                     >  jitter + T_settle (read window non-empty)
 ```
 
 `L_max = 180 ns`, `L_min = 135 ns`, `jitter = 45 ns` (GD32F103, mult=8 — re-measure per MCU
-with `OPT_TEST_TIM_DMA_TIMING`).
+with `Startup::kTimDmaTiming`).

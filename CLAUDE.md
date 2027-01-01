@@ -73,10 +73,11 @@ dotnet run --project UnitTest/UnitTest.csproj
    MkChipInfoDbV2 "ImportDB\Results\results.db" "GDB430\ChipInfoDB.h"
    ```
 
-3. **Platform configuration** via preprocessor constants in `Firmware.shared/platform-defs.h`:
-   - `OPT_JTAG_IMPLEMENTATION`: `OPT_JTAG_IMPL_DTRIG` (the only supported variant; the legacy SPI / TIM_DMA paths were removed — see `.claude/docs/drivers/SPI_VARIANT_REMOVED.md` and `TIM_VARIANT_REMOVED.md`)
-   - `OPT_JTAG_TCLK_IMPLEMENTATION`: `OPT_JTCLK_IMPL_TIM_DMA` or `OPT_JTCLK_IMPL_SPI`
-   - `OPT_GDB_IMPLEMENTATION`: `OPT_GDB_IMPL_VCP` (TBD), `USART1`, `USART2`, `USART3`
+3. **Platform configuration**: each `target.*/platform.h` ends with a `struct Board` that uses the types in `Firmware.shared/config/BoardConfig.h`:
+   - `Board::kFeatures` (`Features`): startup mode, SWO speed, GDB options, diagnostics. List only what differs from the defaults
+   - `Board::kGdbUsart`: the GDB serial port
+   - `Board::Sense`, `Board::Drive`, `Board::DmaProbe`: subsystem wiring, or `NotFitted`
+   - `OPT_SBW_IMPLEMENTATION` (`OPT_SBW_IMPL_OFF` or `OPT_SBW_IMPL_TIM`, in `platform-defs.h`) is still a macro, because it excludes whole source files
 
 ## Code Conventions
 
@@ -161,7 +162,7 @@ ITapDev (abstract)
     ↕
 JtagDev (hardware JTAG driver — DTRIG only)
   └─ SPI1 (JTCK/JTDI/JTDO) + TIM1 PWM (TMS), phase-locked
-     OPT_JTAG_IMPL_DTRIG — 9 MHz on F103, async shifts via JtagPending<T>
+     DTRIG — 9 MHz on F103, async shifts via JtagPending<T>
 ```
 
 JTAG shifts are asynchronous: every `OnXxxShift()` returns a `JtagPending<T>`
@@ -198,6 +199,7 @@ shift's render overlaps with the previous frame's DMA. Implicit conversion to
 ## Verification
 
 - No lint or typecheck commands defined — check for compilation errors in Visual Studio
+- After a change to board settings or shared firmware, run `python scripts/check_board_matrix.py --sizes`: it compiles every board with every startup mode and compares flash and RAM with `scripts/firmware_sizes.json` (`--update-sizes` records new values)
 - Unit tests are C# based: `dotnet run --project UnitTest/UnitTest.csproj`
 - Always verify chip database generation commands work before modifying database-related code
 

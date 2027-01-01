@@ -1,69 +1,25 @@
 #pragma once
 
-#if OPT_JTAG_TCLK_IMPLEMENTATION == OPT_JTCLK_IMPL_SPI
-
-#ifdef WAVESET_1_4th
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[4];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 4;
-
-#elif WAVESET_2_9th
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[9];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 8;
-
-#elif WAVESET_1_5th
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[5];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 4;
-
-#elif WAVESET_2_11
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[11];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 8;
-
-#elif WAVESET_1_6
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[3];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 2;
-
-#elif WAVESET_1_7
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[7];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 4;
-
-#elif WAVESET_1_8
-
-/// Access to the array with the JTMS wave
-extern const uint8_t gJtmsWave[4];
-/// Number of periods that the wave contains
-const uint32_t kNumPeriods = 2;
-
-#endif
+#include <array>
 
 
-/// SPI speed that will produce a up to 475 kHz JTMS
+/// Number of bytes that hold kJtclkPeriods periods of kJtclkBitsPerPeriod SPI bits
+constexpr size_t kJtclkWaveSize = kJtclkBitsPerPeriod * kJtclkPeriods / 8;
+static_assert(kJtclkBitsPerPeriod * kJtclkPeriods % 8 == 0, "JTCLK wave must fill whole SPI bytes");
+
+/// SPI bit pattern that produces the JTCLK wave on MOSI. Each period is low first,
+/// then high; an odd number of bits makes the low half one bit longer.
+extern const std::array<uint8_t, kJtclkWaveSize> gJtmsWave;
+
+
+/// SPI device that streams gJtmsWave (JTCLK = SPI clock / kJtclkBitsPerPeriod)
 using SpiJtmsWave = Spi::SpiTemplate<
 	kSpiForJtag
 	, SysClk
-	, kJtclkSpiClock	// 2 clocks per cycle!!
+	, kJtclkSpiClock
 	, Spi::Role::kMaster
 	, Spi::ClkPol::kMode3
 	, Spi::Bits::k8
 	, Spi::Props::kDefault
 	, Spi::BiDi::kFullDuplex
 >;
-
-#endif // OPT_JTAG_TCLK_IMPLEMENTATION == OPT_JTCLK_IMPL_SPI

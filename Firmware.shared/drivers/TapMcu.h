@@ -43,8 +43,7 @@ public:
 	};
 
 public:
-	//! Physical transport to the target TAP. Chosen at runtime (replaces the
-	//! old compile-time OPT_HARD_SELECT_SBW_TMP mux); the GDB monitor
+	//! Physical transport to the target TAP. Chosen at runtime; the GDB monitor
 	//! jtag_scan / sbw_scan commands set this before Open().
 	enum class Transport : uint8_t
 	{
@@ -286,14 +285,8 @@ protected:
 	ITapDev *pTraits_;
 	CoreId coreId_;
 	CpuContext cpuCtx_;
-	// Active transport for the next Open(). Default seeded from the legacy
-	// compile-time lever so existing per-target behavior is preserved until a
-	// monitor command picks otherwise.
-#if OPT_HARD_SELECT_SBW_TMP
-	Transport transport_ = Transport::kSbw;
-#else
-	Transport transport_ = Transport::kJtag;
-#endif
+	// Active transport for the next Open(), until a monitor command picks otherwise
+	Transport transport_ = Board::kFeatures.fDefaultSbw ? Transport::kSbw : Transport::kJtag;
 	// Desired bus-speed grade for the next connect (see SetBusSpeed). Defaults to
 	// medium: a sane starting point that the operator can raise or lower by
 	// re-running jtag_scan/sbw_scan with a speed argument to probe link stability.

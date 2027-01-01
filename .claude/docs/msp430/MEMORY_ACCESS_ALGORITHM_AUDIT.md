@@ -208,9 +208,9 @@ erase/timing concerns) — audit it opportunistically, not as a blocking item.
 ## Test-snippet infrastructure
 
 Follow the existing project pattern for driver-decoupled bring-up instrumentation (see
-`OPT_TEST_TIM_DMA_TIMING` / `util/TimDmaTiming.h` — an `OPT_*`-gated, default-off diagnostic mode
-with its own isolated code path). Proposed: an `OPT_TEST_MEM_ACCESS_AUDIT`-gated GDB monitor
-command (or extend `UnitTest.exe`) that takes a region name + algorithm choice (quick vs safe,
+`Startup::kTimDmaTiming` / `util/TimDmaTiming.h` — a startup mode, off by default,
+with its own isolated code path). Proposed: a GDB monitor
+command behind a `Features` flag (or extend `UnitTest.exe`) that takes a region name + algorithm choice (quick vs safe,
 word vs byte) and exercises **just that one region with just that one algorithm**, dumping
 pass/fail + a byte-level diff on mismatch. This replaces today's only signal (the general RAM/flash
 test in `UnitTest.exe COM6 <chip> 1`, which mixes regions and made the F1611 failure hard to

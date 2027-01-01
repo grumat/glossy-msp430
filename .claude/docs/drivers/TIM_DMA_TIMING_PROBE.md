@@ -1,4 +1,4 @@
-# Timer→DMA latency probe (`OPT_TEST_TIM_DMA_TIMING`)
+# Timer→DMA latency probe (`Startup::kTimDmaTiming`)
 
 A driver-decoupled, single-shot bench mode that measures the **fixed timer-compare →
 DMA-request → register-write latency** of an MCU so the `TimSbw` phase budget
@@ -6,9 +6,9 @@ DMA-request → register-write latency** of an MCU so the `TimSbw` phase budget
 
 - Firmware: [`Firmware.shared/util/TimDmaTiming.h`](../../../Firmware.shared/util/TimDmaTiming.h)
 - Host analysis: [`tools/tim_dma_timing.py`](../../../tools/tim_dma_timing.py)
-- Macros: `OPT_TEST_TIM_DMA_TIMING` (0 off / 1 normal / 2 swapped), `OPT_TEST_TIM_DMA_MULT`
-  (ticks per wire-cycle, default 8; even, raise to 16/32 for a finer slice) — defaults in
-  `Firmware.shared/stdproj.h`, enabled per target in `platform.h`.
+- Settings, in `Board::kFeatures` of the target's `platform.h`: `startup`, `fDmaProbeSwap`
+  (mode 1 or 2) and `dmaProbeMult` (ticks per wire-cycle, default 8; even, raise to 16/32
+  for a finer slice). Defaults are in `Firmware.shared/config/BoardConfig.h`.
 
 It deliberately rebuilds the `TimSbw` timer+DMA machinery (TIM1 advanced timer, PWM clock
 channel on `kWaveSbwClk`, two SBW frozen-compare DMA-trigger channels, SBWDIO/PB14,
@@ -34,9 +34,9 @@ Two measurements per cycle:
 | **t_lag** = (1st SBWDIO edge) − (SBWCLK fall) | compare → DMA-request → BSRR-write latency |
 | **t_gap** = (2nd SBWDIO edge) − (1st SBWDIO edge) | gap between the two concurrent DMA channels |
 
-`OPT_TEST_TIM_DMA_TIMING`:
-- **1 (normal):** DMA channel A → set, B → reset. SBWDIO idles **low**, pulses **high**.
-- **2 (swapped):** A → reset, B → set. SBWDIO idles **high**, pulses **low**.
+The two modes:
+- **1 (`fDmaProbeSwap = false`):** DMA channel A → set, B → reset. SBWDIO idles **low**, pulses **high**.
+- **2 (`fDmaProbeSwap = true`):** A → reset, B → set. SBWDIO idles **high**, pulses **low**.
 
 Both DMA channels carry the same software priority, so the DMA controller's **hardware
 channel-number arbitration** decides ordering — swapping the set/reset role between the
@@ -46,10 +46,12 @@ wins arbitration, so mode 1 should show the rise leading cleanly.
 
 ## Procedure
 
-1. **Build.** In the target `platform.h` (e.g. `target.stlinv2/platform.h`) uncomment:
-   ```c
-   #define OPT_TEST_TIM_DMA_TIMING   1     // 1 = normal, 2 = swapped
-   //#define OPT_TEST_TIM_DMA_MULT   8     // optional: 16 / 32 for finer slices
+1. **Build.** In the target `platform.h` (e.g. `target.stlinv2/platform.h`) edit `Board::kFeatures`
+   (keep the order of the members in `Features`):
+   ```cpp
+   .startup = Startup::kTimDmaTiming,
+   .dmaProbeMult = 8,			// optional: 16 / 32 for finer slices
+   .fDmaProbeSwap = false,		// false = mode 1, true = mode 2
    ```
    Rebuild in Visual Studio / VisualGDB and flash. (Per CLAUDE.md the headless `target.*`
    build is unreliable; rebuild in the IDE.) main() prints `TIM->DMA probe: …` over SWO,
@@ -60,7 +62,7 @@ wins arbitration, so mode 1 should show the rise leading cleanly.
    quantization floor of every number). Trigger on the first SBWCLK falling edge; capture
    ≥100 cycles (~100 µs at the 1 MHz wire clock).
 
-3. **Repeat swapped.** Rebuild with `=2`, capture again.
+3. **Repeat swapped.** Rebuild with `.fDmaProbeSwap = true`, capture again.
 
 4. **Analyze.** Export each capture as CSV (Saleae Logic 2 "Export Data", per-sample) and:
    ```
@@ -103,7 +105,7 @@ resolution).
   not enough** to guarantee the earlier-phase DMA has retired before the next phase's
   request at the fast grades — TimSbw's `kPhaseData_(1) → kPhaseDir_(2)` are only 1 tick
   apart. Remedies, in order of preference: (a) widen that separation to ≥2 ticks, or
-  (b) raise `OPT_TEST_TIM_DMA_MULT`/`kTimerMultiplier_` so a tick is shorter relative to
+  (b) raise `dmaProbeMult`/`kTimerMultiplier_` so a tick is shorter relative to
   the fixed ~127 ns gap, or (c) rely on the DMA priority hierarchy (Data > Dir > Sample)
   to order the overlap deterministically — which is exactly what TimSbw already does as a
   backstop. The probe confirms that backstop is load-bearing at the top grades, not
@@ -124,17 +126,19 @@ phase separation to ≥2 ticks or raising the multiplier.
 
 ## Porting to a new target
 
-`main.cpp` builds a single generic `TimDmaTimingProbe` alias from a **uniform resource
-bundle** that each enabling target's `platform.h` provides under `#if OPT_TEST_TIM_DMA_TIMING`:
+`main.cpp` (`RunDmaProbe`) builds the probe from `Board::DmaProbe`, which each target's
+`platform.h` defines. A board without probe resources uses `NotFitted`, and selecting the
+mode there is a compile error.
 
 | name | meaning |
 |------|---------|
-| `TimDmaTimingClkPin` | SBWCLK pin in timer-AF mode (e.g. `TIM1_CH1N_PB13<…>`, `TIM1_CH2_PA9_OUT`) |
-| `TimDmaTimingDio` | push-pull output pin pulsed via BSRR (idle low) |
-| `kTimDmaTimer` | advanced timer unit (TIM1) |
-| `kTimDmaClkCh` | SBWCLK PWM channel |
-| `kTimDmaTrigACh` / `kTimDmaTrigBCh` | two frozen-compare channels → two distinct DMA channels |
-| `kTimDmaClkCmpComplementary` | true → SBWCLK on CHN; false → regular CH |
+| `kFitted` | `true` |
+| `ClkPin` | SBWCLK pin in timer-AF mode (e.g. `TIM1_CH1N_PB13<…>`, `TIM1_CH2_PA9_OUT`) |
+| `Dio` | push-pull output pin pulsed via BSRR (idle low) |
+| `kTimer` | advanced timer unit (TIM1) |
+| `kClkCh` | SBWCLK PWM channel |
+| `kTrigACh` / `kTrigBCh` | two frozen-compare channels → two distinct DMA channels |
+| `kClkComplementary` | true → SBWCLK on CHN; false → regular CH |
 
 Pick channels whose DMA mappings are distinct (check the target's `DmaChInfo`/`dma-cfgs`)
 and put the *set* role on the lower-numbered DMA channel so the rise leads in mode 1. On
@@ -157,5 +161,5 @@ probe template is unchanged.
   so the probe runs straight out of `main()` with no driver init.
 - Software-priority override (forcing one DMA channel above the other instead of relying
   on channel number) is a manual knob only: change the `Prio::kHigh` on `DmaA`/`DmaB` in
-  `TimDmaTiming.h` and rebuild. Not wired to the macro.
+  `TimDmaTiming.h` and rebuild. There is no setting for it.
 - This is firmware-side a pure generator; all statistics come from the LA + script.

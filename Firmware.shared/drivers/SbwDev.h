@@ -34,9 +34,9 @@ class SbwDev : public ITapInterface
 public:
 	SbwDev();
 	/// Element count shared by every sub-buffer (BSRR script, IDR samples,
-	/// direction script). Sized by OPT_SBW_BUFFER_CNT_; large enough to hold
-	/// `3 × kJtagBitsMax` SBWCLK cycles for the longest scan.
-	static constexpr size_t kBufSize_ = OPT_SBW_BUFFER_CNT_;
+	/// direction script). Holds `3 × kJtagBitsMax` SBWCLK cycles for the longest
+	/// scan: 3 × (5 + 32 + 1) = 114 for a 32-bit DR.
+	static constexpr size_t kBufSize_ = 128;
 	// Combined BSRR-script + IDR-sample ping-pong; one Step() advances both halves.
 	//   buf.GetNext1()    → BSRR script render target (next frame)
 	//   buf.GetCurrent1() → BSRR script live (DMA source)
@@ -114,22 +114,18 @@ private:
 	/// (kRead | kInstrLoad) flag pair in the returned control-signal word.
 	bool IsInstrLoad();
 
-#if OPT_SBW_TEST_WITH_LOGIC_ANALYZER_
-	/// Bench probe (gated by OPT_STARTUP_SBW_LA_WAVEFORM): the SBW analogue of
+	/// Bench probe (Startup::kSbwLaWaveform): the SBW analogue of
 	/// JtagDev::DoLogicAnalyzerTest. Called at the end of OnConnectJtag on the
 	/// autonomous SBW open; emits a few reference IR/DR frames then the flash
 	/// TCLK-strobe burst (OnFlashTclk) for a logic-analyzer capture, then halts.
 	[[noreturn]] void DoLogicAnalyzerTest();
-#endif
 
-#if OPT_SBW_TDO_SETTLE_SWEEP_
-	/// Bench probe (default-off, gated by OPT_SBW_TDO_SETTLE_SWEEP_): enter the TAP,
+	/// Bench probe (Startup::kSbwTdoSettle): enter the TAP,
 	/// re-init TIM1 to a high-multiplier / low-frequency geometry, then sweep the
 	/// TDO sample compare across the low phase while reading the JTAG ID, tracing
 	/// ok/total per phase over TRACESWO to measure T_settle. Never returns (halts).
 	/// Called at the end of OnConnectJtag(). See SBW_SPEED_TIMING_MODEL.md.
 	[[noreturn]] void DoTdoSettleSweep();
-#endif
 };
 
 #endif // OPT_INCLUDE_SBW_TIM_
