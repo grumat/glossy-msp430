@@ -34,6 +34,7 @@ using namespace Bmt::Gpio;
 
 #include "platform-defs.h"
 #include "config/BoardConfig.h"
+#include "config/DirPolicy_FullCrh.h"
 #include "drivers/BusStates.h"
 #include "drivers/LedStates.h"
 
@@ -99,34 +100,6 @@ using SysClk = Clocks::AnySycClk<
 	, Clocks::SysClkOpts::kUsbClock
 	>;
 
-
-/* SPI interface grades */
-/// Constant for 9 MHz communication grade
-static constexpr uint32_t JTCK_Speed_5 = 9000000UL;
-/// Constant for 4.5 MHz communication grade
-static constexpr uint32_t JTCK_Speed_4 = 4500000UL;
-/// Constant for 2.25 MHz communication grade
-static constexpr uint32_t JTCK_Speed_3 = 2250000UL;
-/// Constant for 1.125 MHz communication grade
-static constexpr uint32_t JTCK_Speed_2 = 1125000UL;
-/// Constant for 0.563 MHz communication grade
-static constexpr uint32_t JTCK_Speed_1 = 562500UL;
-
-/* SBW wire-rate grades. The ceiling is NOT the MSP430's 5 MHz spec max but the
-// target's RST/SBWDIO reset RC: the SBWTDIO line is tied to RST/NMI, whose reset
-// cap (e.g. F5418A: 3k3 series + 47k/2.2nF) dominates the bus and limits how fast
-// the input→output turnaround can settle. Above ~1.3 MHz it does not settle in the
-// slot even with the series resistor → read errors. So 1.3 MHz is the top grade
-// (good/short cabling only, F5418A w/ R+R/C), 1.1 MHz the recommended top, stepping
-// down to 300 kHz. The floor is the flash timing generator: f_FTG must stay in
-// 257-476 kHz, so the slowest grade can't drop below ~275 kHz (the future flash-write
-// path derives its clock from the link). Frequencies are nominal — integer-PSC
-// rounding is irrelevant for SBW timing (the MSP430 spec gives only a max). */
-static constexpr uint32_t SBW_Speed_5 = 1500000UL;	///< works on MSP430F5418A, with R + R/C
-static constexpr uint32_t SBW_Speed_4 = 1000000UL;	///< recommended for R + R/C
-static constexpr uint32_t SBW_Speed_3 = 750000UL;
-static constexpr uint32_t SBW_Speed_2 = 600000UL;
-static constexpr uint32_t SBW_Speed_1 = 300000UL;	///< slowest: Can't allow slower than 275kHz (min flash clock!)
 
 /// Dedicated pin for write JTMS
 using JTMS = AnyOut<Port::PB, 14, Speed::kMedium, Level::kLow>;
@@ -235,7 +208,7 @@ using SbwClkToAf = AnyPinGroup<Port::PB
 // The bit-banged Run-Test/Idle TCLK strobes must release SBWTDIO (PB14) to the
 // target every TDO slot, exactly like the DMA frame engine's per-cycle CRH flip
 // (SbwCrhDrive/SbwCrhRelease). But during a strobe PB13 is a GPIO output (SBWTCK
-// is driven by hand), so the full-CRH SbwDirPolicy cannot be reused — it would
+// is driven by hand), so the full-CRH Sbw::DirPolicy cannot be reused — it would
 // hand PB13 back to TIM1_CH1N AF mid-strobe. These two single-pin types flip
 // ONLY the PB14 nibble (SetupPinMode does a masked CRH RMW), leaving PB13 alone.
 using SbwDioDrive_Bb   = SBWDIO;						///< PB14 push-pull output (host drives TMS/TDI)
@@ -398,48 +371,6 @@ using JtagGpioOn = AnyPinGroup <Port::PA
 	, JTDI					///< PA7 → JTDI GPIO out
 >;
 
-/// Main JTAG signal generation (Must be an advanced timer - TIM1)
-static constexpr Timer::Unit kWaveJtagTimer = Timer::kTim1;
-/// SPI1 carries JTCK (SCK/PA5), JTDI (MOSI/PA7), JTDO (MISO/PA6); TIM1 drives TMS only
-static constexpr Spi::Iface kSpiForJtag = Spi::Iface::k1;
-/// TIM1_CH2 toggle output; complementary CH2N drives PB14 (JTMS) — no per-bit DMA
-static constexpr Timer::Channel kWaveJtagTms    = Timer::Channel::k2;		// toggle → CH2N → PB14
-/// TIM1_CH3 compare-only: CC3 DMA (DMA1_CH6) reloads CCR2 at end of entry pulse
-static constexpr Timer::Channel kWaveJtagTmsRld1 = Timer::Channel::k3;		// entry→shift CCR2 reload
-/// JTMS sits on TIM1_CH2N (PB14) — the complementary output, which inverts OCREF
-/// naturally. Tells DtrigJtag to enable CHN with default polarity; CHN_pin = NOT_OCREF.
-static constexpr bool kWaveJtagTmsCmpComplementary = true;
-
-// ── SBW channel assignments (TimSbw — single-pin / full-CRH direction) ───────
-// STLinkV2 is the un-buffered single-pin case: SBWDIO drives on PB14 and is
-// released to Hi-Z each TDO slot so the target answers; the bus is read back on
-// PB12 (SWD_IN echo). Direction is a *separate* full-CRH DMA — the whole GPIOB
-// high half (PB8..PB15) is ours (only the ex-ARM-SWD pins live there), so we
-// just DMA the new CRH word per cycle, no read-modify-write. See
-// .claude/docs/drivers/TIM_SBW_DRIVER.md.
-//
-// TIM1 channel → DMA1 channel (F103): CH2→CH3 (data BSRR), CH3→CH6 (dir CRH),
-// CH4→CH4 (IDR sample); all distinct. SBWCLK PWM rides CH1N (no DMA). JTAG and
-// SBW are mutually exclusive, so reusing JTAG's DMA channels is fine.
-static constexpr Timer::Unit    kWaveSbwTimer        = Timer::kTim1;
-/// SBWCLK on TIM1_CH1N → PB13 (complementary CH). PB13 is shorted to PA5 on the
-/// PCB, so driving CH1N produces SBWCLK on the trace (PA5 must be released).
-static constexpr Timer::Channel kWaveSbwClk          = Timer::Channel::k1;
-/// CH2 frozen-compare → DMA1_CH3: data BSRR DMA for PB14 (TMS/TDI set/reset).
-static constexpr Timer::Channel kWaveSbwDataTrig     = Timer::Channel::k2;
-/// CH3 frozen-compare → DMA1_CH6: direction DMA, full GPIOB->CRH word per cycle.
-static constexpr Timer::Channel kWaveSbwDirTrig      = Timer::Channel::k3;
-/// CH4 frozen-compare → DMA1_CH4: IDR sample DMA (read PB12 on TDO cycles).
-static constexpr Timer::Channel kWaveSbwSampleTrig   = Timer::Channel::k4;
-/// SBWCLK rides the complementary output (CH1N on PB13).
-static constexpr bool kWaveSbwCmpComplementary       = true;
-/// Transport-class selector (re-introduced now that a second board type exists):
-/// true → TimSbwSTLink (single-pin, separate-CRH direction DMA) — this board reads
-/// the bus on an echo pin (PB12) and flips the one data pin's mode per cycle. The
-/// buffered boards (bluepill/g431 jiga) set false → TimSbw (data+dir folded into one
-/// BSRR write, read-back on a separate pin). SbwDev.tim.cpp picks the class from this.
-static constexpr bool kWaveSbwSeparateDirDma         = true;
-
 /// SBW direction via full-CRH DMA — no hand-computed constants. Two pin groups
 /// describe the "drive" and "release" states of GPIOB's high half; bmt folds
 /// each into a constexpr CRH word (AnyPinGroup::kCRH_). AnyPinGroup (unlike
@@ -460,45 +391,11 @@ using SbwCrhRelease = AnyPinGroup<Port::PB
 	, Floating<Port::PB, 14>					///< PB14 floating input (released to target)
 >;
 
-/// Generic single-pin direction policy: DMAs a whole mode register (CRH on F1)
-/// per cycle from two pin-group-derived words. Reusable across F1 single-pin SBW
-/// boards (promote to a shared F1 header if a second board needs it).
-template <typename DriveGroup, typename ReleaseGroup>
-struct DirPolicy_FullCrh
-{
-	static constexpr unsigned kWordsPerFlip = 1;
-	static void Init() {}
-	static const uint32_t* DriveOutput()
-	{
-		static constexpr uint32_t v[1] = { DriveGroup::kCRH_ };
-		return v;
-	}
-	static const uint32_t* DriveInput()
-	{
-		static constexpr uint32_t v[1] = { ReleaseGroup::kCRH_ };
-		return v;
-	}
-	static volatile uint32_t* DirRegister()
-	{
-		return &reinterpret_cast<GPIO_TypeDef*>(DriveGroup::kPortBase_)->CRH;
-	}
-};
-using SbwDirPolicy = DirPolicy_FullCrh<SbwCrhDrive, SbwCrhRelease>;
-
 /// Turnaround must touch only PB14 (CRH nibble 6 = bits 24..27). If a future pin
 /// edit makes the two states differ elsewhere, the per-cycle CRH write would
 /// disturb SBWCLK/read-back — catch that at compile time.
 static_assert(((SbwCrhDrive::kCRH_ ^ SbwCrhRelease::kCRH_) & ~0x0F000000u) == 0,
 	"SBW drive/release CRH words must differ only in the PB14 nibble");
-
-/// JTCLK wave streamed out of SPI MOSI during flash operations (util/WaveSet.h):
-/// SPI bits per JTCLK period, and periods in the precomputed buffer. Their product
-/// must be a multiple of 8.
-static constexpr unsigned kJtclkBitsPerPeriod = 10;
-static constexpr unsigned kJtclkPeriods = 4;
-/// SPI clock while streaming: JTCLK = 4.5 MHz / 10 = 450 kHz
-static constexpr uint32_t kJtclkSpiClock = 4500000UL;
-
 
 using TickTimer = Timer::SysTickCounter<SysClk>;
 
@@ -599,6 +496,48 @@ struct Board
 		.swo_Hz = 1125000,
 	};
 
+	/// JTAG wiring
+	struct Jtag
+	{
+		/// SPI1 carries JTCK (SCK/PA5), JTDI (MOSI/PA7), JTDO (MISO/PA6); the timer drives
+		/// TMS only
+		static constexpr Spi::Iface kSpi = Spi::Iface::k1;
+		/// Must be an advanced timer
+		static constexpr Timer::Unit kTimer = Timer::kTim1;
+		/// JTMS is on TIM1_CH2N (PB14), the complementary output, which inverts OCREF
+		static constexpr Timer::Channel kTms = Timer::Channel::k2;
+		static constexpr bool kTmsComplementary = true;
+		static constexpr uint32_t kSpeeds_Hz[] = { 562500, 1125000, 2250000, 4500000, 9000000 };
+		static constexpr Timer::Channel kTmsReload = Timer::Channel::k3;	///< → DMA1_CH6
+		static constexpr unsigned kTclkBitsPerPeriod = 10;
+		static constexpr unsigned kTclkPeriods = 4;
+		/// JTCLK = 4.5 MHz / 10 = 450 kHz
+		static constexpr uint32_t kTclkSpi_Hz = 4500000;
+	};
+
+	/* SBW wiring: a single data pin without buffer. SBWDIO drives on PB14 and is released
+	// to Hi-Z in each TDO slot; the bus is read back on PB12 (SWD_IN echo). JTAG never runs
+	// together with SBW, so both use TIM1 and the same DMA channels.
+	// The compare->DMA->GPIO latency limits the top speed (see SBW_SPEED_TIMING_MODEL.md in
+	// .claude/docs/drivers). The slowest grade stays above ~275 kHz because the flash timing
+	// generator needs 257-476 kHz. Integer prescalers round the frequencies. */
+	struct Sbw
+	{
+		static constexpr bool kFitted = true;
+		/// 1.5 MHz works on the MSP430F5418A with R + R/C; 1 MHz is the recommended top
+		static constexpr uint32_t kSpeeds_Hz[] = { 300000, 600000, 750000, 1000000, 1500000 };
+		static constexpr Timer::Unit kTimer = Timer::kTim1;
+		/// SBWCLK is on TIM1_CH1N (PB13), the complementary output. The PCB shorts PB13 to
+		/// PA5, which must be released.
+		static constexpr Timer::Channel kClk = Timer::Channel::k1;
+		static constexpr bool kClkComplementary = true;
+		static constexpr Timer::Channel kDataTrig = Timer::Channel::k2;		///< → DMA1_CH3 (BSRR)
+		static constexpr Timer::Channel kSampleTrig = Timer::Channel::k4;	///< → DMA1_CH4 (IDR)
+		static constexpr Timer::Channel kDirTrig = Timer::Channel::k3;		///< → DMA1_CH6 (CRH)
+		static constexpr bool kSeparateDirDma = true;
+		using DirPolicy = DirPolicy_FullCrh<SbwCrhDrive, SbwCrhRelease>;
+	};
+
 	/// Resources of the timer->DMA latency probe (util/TimDmaTiming.h): the SBW
 	/// assignments. Two frozen-compare triggers: CH2 -> DMA1_CH3 (A) and
 	/// CH4 -> DMA1_CH4 (B). A has the lower DMA channel number, so it wins the
@@ -610,11 +549,11 @@ struct Board
 		using ClkPin = TIM1_CH1N_PB13<Mode::kAlternate, Speed::kMedium>;
 		/// Pulsed data pin (PB14), idle low
 		using Dio = SBWDIO;
-		static constexpr Timer::Unit kTimer = kWaveSbwTimer;
-		static constexpr Timer::Channel kClkCh = kWaveSbwClk;
-		static constexpr Timer::Channel kTrigACh = kWaveSbwDataTrig;
-		static constexpr Timer::Channel kTrigBCh = kWaveSbwSampleTrig;
-		static constexpr bool kClkComplementary = kWaveSbwCmpComplementary;
+		static constexpr Timer::Unit kTimer = Sbw::kTimer;
+		static constexpr Timer::Channel kClkCh = Sbw::kClk;
+		static constexpr Timer::Channel kTrigACh = Sbw::kDataTrig;
+		static constexpr Timer::Channel kTrigBCh = Sbw::kSampleTrig;
+		static constexpr bool kClkComplementary = Sbw::kClkComplementary;
 	};
 
 	/// Target voltage measurement: the VREF/2 node (PA0) carries VCC/2

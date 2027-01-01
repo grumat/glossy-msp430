@@ -35,7 +35,7 @@ and selecting SBW with `sbw_scan` or `Features::fDefaultSbw`.
   [DTRIG_SBW_SPI_ALT](DTRIG_SBW_SPI_ALT.md) "Real limiter: SBWTDIO loading"
   (targets with a 3k3-isolated reset cap are driver-limited; targets with a
   cap directly on RST are stuck at a few hundred kHz). Speed grades mirror
-  the JTAG ones (`JTCK_Speed_1..5` already defined).
+  the JTAG ones (`Board::Sbw::kSpeeds_Hz`).
 - The active mode is exclusive: SBW and JTAG never run concurrently
   on the same target. **No claim/release dance** — each `Init()` is
   destructive (force-reconfigures GPIO, force-disables DMA channels,
@@ -258,10 +258,10 @@ zero-latency, matches the JTAG encoding style exactly.
 Cons: requires the PA9 mux on the PCB (already present on Bluepill
 and BlackPill-BMP).
 
-**Selection at compile time:** each target's `platform.h` aliases a
-concrete `DirPolicy_*` type (see *Bluepill: DirPolicy_PA9_BsrrMux*
-and *STLinkV2: DirPolicy_PB14_CrhSwap* below) and passes it as the
-`DirPolicy` template parameter when instantiating `TimSbw<...>`.
+**Selection at compile time:** `Board::Sbw::DirPolicy` names a concrete
+`DirPolicy_*` type, which `SbwDev.tim.cpp` passes as the `DirPolicy` template parameter of
+`TimSbw<...>`. The types are in `Firmware.shared/config/`: `DirPolicy_BsrrMux.h` (boards with
+a buffer) and `DirPolicy_FullCrh.h` (single pin, STM32F1).
 
 ## DirPolicy contract
 
@@ -305,33 +305,15 @@ script is the concatenation of `DriveOutput()` then `DriveInput()` —
 total `2 × kWordsPerFlip` transfers per scan — armed once per scan
 with the appropriate `NDTR`.
 
-### Bluepill / BlackPill-BMP: DirPolicy_PA9_BsrrMux
+### Buffered boards: DirPolicy_BsrrMux
 
-```cpp
-template <uint32_t kMuxBit>
-struct DirPolicy_BsrrMux_GPIOA
-{
-    static constexpr unsigned kWordsPerFlip = 1;
-    static void Init() {}
-    static const uint32_t* DriveOutput()
-    {
-        static constexpr uint32_t v[1] = { 1u << kMuxBit };           // BSRR set
-        return v;
-    }
-    static const uint32_t* DriveInput()
-    {
-        static constexpr uint32_t v[1] = { 1u << (kMuxBit + 16) };    // BSRR reset
-        return v;
-    }
-    static volatile uint32_t* DirRegister() { return &GPIOA->BSRR; }
-};
-using DirPolicy_PA9_BsrrMux  = DirPolicy_BsrrMux_GPIOA<9>;     // Bluepill, BlackPill-BMP
-using DirPolicy_PA10_BsrrMux = DirPolicy_BsrrMux_GPIOA<10>;    // BluePill-G431 (SBW_RD=PA10); matches target.bluepill.g431kb
-```
+`DirPolicy_BsrrMux<DirPin>` takes the pin that selects the direction of the buffer: LOW = the
+probe drives, HIGH = the target drives. The BluePill-G431 jiga uses `DirPolicy_BsrrMux<SBW_RD>`
+(PA10). The policy gives BSRR words of the port of `DirPin`, which `TimSbw` folds into the data
+word, so `DirPin` and `SBWDIO` have to be on the same port; `JigaSbw` checks it.
 
-The actual SBWDIO data still goes through PA7/PA6; the mux just gates
-which one electrically reaches the trace. The data BSRR script targets
-the same GPIOA register but a different bit.
+The actual SBWDIO data still goes through PA7/PA6; the buffer just gates which one
+electrically reaches the trace.
 
 ### STLinkV2: DirPolicy_PB14_BitBand (F1) — SUPERSEDED (historical)
 
@@ -504,6 +486,6 @@ or LUT in `RenderTransaction`. For 32-bit DR that's 96 BSRR words +
 |------|------|
 | `Firmware.shared/util/TimSbw.h` | Template class (skeleton lives here as draft) |
 | `Firmware.shared/drivers/SbwDev.tim.cpp` | Concrete `ISbwDev` (or `JtagDev`-subclass) virtual methods |
-| `target.stlinv2/platform.h` | Add `kWaveSbw*` constants, `SbwOn`/`SbwOff` pin groups, `kTimSbwCntOffset_*` |
+| `target.stlinv2/platform.h` | `Board::Sbw` (timer channels, speed grades, direction policy), SBW pin groups |
 | `Firmware.shared/platform-defs.h` | Add `OPT_SBW_IMPL_TIM` (JTAG is always compiled in) |
 | `Firmware.shared/stdproj.h` | Guard `OPT_INCLUDE_SBW_TIM_` |

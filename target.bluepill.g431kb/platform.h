@@ -27,7 +27,7 @@ using namespace Bmt::Gpio;
 /// every shared resource it needs. Set to OPT_SBW_IMPL_OFF to compile SBW out entirely.
 /// See .claude/docs/drivers/TIM_SBW_DRIVER.md.
 ///
-/// OFF: the G431 has no SBW speed grades and no TIM1 channels assigned to the SBW DMA yet.
+/// OFF: Board::Sbw is not described for the G431 yet.
 #define OPT_SBW_IMPLEMENTATION			OPT_SBW_IMPL_OFF
 
 
@@ -73,27 +73,6 @@ using SysClk = Clocks::AnySycClk<
 	>;
 
 
-/* SPI interface grades (untested on G4 — APB2 = 80 MHz at 160 MHz SYSCLK; SPI baud = APB2 / 2^N) */
-static constexpr uint32_t JTCK_Speed_5 = 10000000UL;
-static constexpr uint32_t JTCK_Speed_4 = 5000000UL;
-static constexpr uint32_t JTCK_Speed_3 = 2500000UL;
-static constexpr uint32_t JTCK_Speed_2 = 1250000UL;
-static constexpr uint32_t JTCK_Speed_1 = 625000UL;
-
-
-/// TIM1 channel whose compare DMA reloads the TMS CCR at the end of the entry pulse
-static constexpr Timer::Channel kWaveJtagTmsRld1 = Timer::Channel::k3;
-
-
-/// JTCLK wave streamed out of SPI MOSI during flash operations (util/WaveSet.h):
-/// SPI bits per JTCLK period, and periods in the precomputed buffer. Their product
-/// must be a multiple of 8.
-static constexpr unsigned kJtclkBitsPerPeriod = 10;
-static constexpr unsigned kJtclkPeriods = 4;
-/// SPI clock while streaming: JTCLK = 5 MHz / 10 = 500 kHz
-static constexpr uint32_t kJtclkSpiClock = 5000000UL;
-
-
 using TickTimer = Timer::SysTickCounter<SysClk>;
 
 
@@ -105,6 +84,21 @@ struct Board
 	static constexpr Features kFeatures{
 		.startup = Startup::kGdb,
 	};
+
+	/// JTAG wiring
+	struct Jtag : JigaJtag
+	{
+		/// Untested on the G4. SPI baud = APB2 (160 MHz) / 2^N.
+		static constexpr uint32_t kSpeeds_Hz[] = { 625000, 1250000, 2500000, 5000000, 10000000 };
+		static constexpr Timer::Channel kTmsReload = Timer::Channel::k3;
+		static constexpr unsigned kTclkBitsPerPeriod = 10;
+		static constexpr unsigned kTclkPeriods = 4;
+		/// JTCLK = 5 MHz / 10 = 500 kHz
+		static constexpr uint32_t kTclkSpi_Hz = 5000000;
+	};
+
+	/// Needs a struct derived from JigaSbw with the speed grades and the DMA triggers
+	using Sbw = NotFitted;
 
 	/// Resources of the timer->DMA latency probe (util/TimDmaTiming.h). The probe runs
 	/// without JTAG, so it can use TIM1. Two frozen-compare triggers: CH1 -> DMA1_CH2 (A)

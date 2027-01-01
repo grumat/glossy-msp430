@@ -1,6 +1,6 @@
 # Board Configuration in C++ — Plan
 
-Status: phases 0 to 4 are implemented; phases 5 and 6 are open. Not yet run on hardware, and not
+Status: phases 0 to 5 are implemented; phase 6 is open. Not yet run on hardware, and not
 yet built with VisualGDB. The patterns below were prototyped against the
 real bmt headers with the project toolchain (GCC 15.2.1, `gnu++20`) on all three boards.
 
@@ -54,15 +54,14 @@ struct Board
 	};
 	struct Jtag : JigaJtag
 	{
-		static constexpr uint32_t kSpeeds[] = { 562500, 1125000, 2250000, 4500000, 9000000 };
+		static constexpr uint32_t kSpeeds_Hz[] = { 562500, 1125000, 2250000, 4500000, 9000000 };
 		static constexpr Timer::Channel kTmsReload = Timer::Channel::k4;	// DMA1_CH4
 	};
 	using Sense = JigaSense<8>;		// ADC1 channel of PB0
 	using Drive = JigaDrive<SysClk>;
-	using Sbw = JigaSbw;
+	struct Sbw : JigaSbw { /* speeds, DMA triggers */ };
 	using DmaProbe = NotFitted;
 };
-static_assert(Validate<Board>());
 ```
 
 Defaults live in the `Features` member initializers, so a target names only what it changes.
@@ -70,27 +69,26 @@ That replaces the `#ifndef OPT_X / #define OPT_X` blocks in `stdproj.h`.
 
 ### Validation
 
+`stdproj.h` calls `ValidateBoard<Board, kHasSbw>()`. The members of `Board::Jtag` and
+`Board::Sbw` are listed in the concepts `JtagWiring` and `SbwWiring`. The DMA checks read bmt's
+own request-to-channel map, so they follow the MCU:
+
 ```cpp
-template <typename B>
-consteval bool Validate()
-{
-	static_assert(SbwSlot<typename B::Sbw>, "Board::Sbw is incomplete: see SbwWiring");
-	static_assert(!NeedsSbw(B::kFeatures.startup) || B::Sbw::kFitted,
-		"startup mode needs SBW, but Board::Sbw is NotFitted");
-	static_assert(DmaChannelsDistinct<Dma::IdSpi1Rx, Dma::IdSpi1Tx,
-		Timer::DmaChInfo<B::Jtag::kTimer, B::Jtag::kTmsReload>>(),
-		"JTAG: TMS reload shares a DMA channel with SPI RX/TX");
-	return true;
-}
+using Reload = Timer::DmaChInfo<J::kTimer, J::kTmsReload>;
+using SpiDma = Spi::DmaSpiInfo<J::kSpi>;
+static_assert(AreDmaChannelsDistinct<Reload, typename SpiDma::Rx, typename SpiDma::Tx>(),
+	"Board::Jtag: kTmsReload shares a DMA channel with the SPI");
 ```
 
-The DMA check reads bmt's own request-to-channel map, so it follows the MCU. In the prototype
-the current wiring of all three boards passes, and each of these is rejected with its own message:
+The wiring of all three boards passes. Each of these is rejected with its own message:
 
 - an SBW startup mode without SBW
 - the timing probe without its resources
 - a TMS reload on TIM1_CH1, which collides with SPI1_RX
-- an `Sbw` struct with a missing member (the concept names `kSampleTrig`)
+- an `Sbw` struct with a missing member
+- SBW triggers that share a DMA channel, or that use the channel of the SBWCLK pin
+- speed grades that are not five ascending values
+- SBW enabled by `OPT_SBW_IMPLEMENTATION` while `Board::Sbw` is `NotFitted`
 
 ### Using it in shared code
 
@@ -179,11 +177,13 @@ through the `sync-build-files` skill.
 - The timer channels picked for their DMA mapping stay in the targets, since the MCU decides them.
 - F1/G4 differences are parameters supplied by the target, not `#ifdef` in the shared header.
 
-### Phase 5: JTAG and SBW wiring
-- Group `kWaveJtag*`, `kWaveSbw*`, `JTCK_Speed_*` and `SBW_Speed_*` into `Board::Jtag` and
-  `Board::Sbw`. Speed grades become arrays, which removes the `GLOSSY_SBW_HZ` macro.
-- Move the direction policies to shared headers and enable the full `Validate()`.
-- Drivers keep their template parameters; only the place the arguments come from changes.
+### Phase 5: JTAG and SBW wiring (done)
+- `Board::Jtag` and `Board::Sbw` hold the timer, SPI, DMA triggers, JTCLK wave and speed grades.
+  `SpeedOf<Board::Jtag>(BusSpeed::kFast)` reads a grade; it is 0 for a transport that is not fitted.
+- The direction policies are in `config/DirPolicy_BsrrMux.h` and `config/DirPolicy_FullCrh.h`.
+- The generated instructions are the same as before; only the order of a few symbols changed.
+- `OPT_SBW_IMPLEMENTATION` stays a macro, because it excludes whole source files.
+- SBW on the G431 needs a `Board::Sbw` with speed grades and DMA triggers.
 
 ### Phase 6: cleanup
 - Delete `platform-defs.h` and the option section of `stdproj.h`.

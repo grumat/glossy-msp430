@@ -62,7 +62,7 @@ SBWCLK is PWM (≈0 lag); the SBWDIO data/direction writes and the IDR sample ar
 landing a fixed L (135–180 ns, GD32F103) after its compare. Data and direction are written
 early so they settle before the SBWCLK fall; the TDO read is placed late in the low phase,
 where the target drives ≈30 ns after the fall and holds to the rising edge (see kPhase*_ and
-the SBW_Speed_* grades in platform.h).
+Board::Sbw::kSpeeds_Hz in platform.h).
 
 ## Sovereign Init contract
 
@@ -105,7 +105,7 @@ namespace TimSbw_ns
  *                        DirRegister() = &GPIOx->CRH for the separate direction DMA.
  * @tparam kFreq          SBWCLK wire frequency in Hz. Silicon max is 5 MHz, but
  *                        the practical ceiling is target-RC-bound (~1.2 MHz on the
- *                        proto targets) — see the SBW_Speed_* grades in platform.h.
+ *                        proto targets) — see Board::Sbw::kSpeeds_Hz in platform.h.
  * @tparam kScan          DR, IR, or GoIdle (same enum as DtrigJtag)
  * @tparam kNumBits       Payload width (8 / 16 / 20 / 32, or GoIdle sentinel)
  * @tparam kCmpComplementary  true → SBWCLK on CHN; false → on regular CH
@@ -901,7 +901,7 @@ public:
  *
  * The template parameter list is IDENTICAL to TimSbwSTLink so SbwDev can select
  * between the two with one argument set (std::conditional on the platform's
- * kWaveSbwSeparateDirDma). kSbwDirTrig is accepted but UNUSED here — there is no
+ * Board::Sbw::kSeparateDirDma). kSbwDirTrig is accepted but UNUSED here — there is no
  * separate direction channel; the distinction IS the class split. kDirPolicy must
  * describe a direction bit on the SAME port as SbwDioOut (its DriveOutput()[0] /
  * DriveInput()[0] BSRR words are OR-ed straight into the data words).

@@ -6,7 +6,7 @@ compares so the limit is data-driven, not folklore).
 
 > **Outcome (2026-06-13).** SBW ships on the early-write driver (`TimSbwSTLink`):
 > data + direction written before the SBWCLK fall, per-cell, unshifted. Full G2xx3
-> identify at every grade up to **1.5 MHz** (`SBW_Speed_5`). The only per-grade
+> identify at every grade up to **1.5 MHz** (the fastest grade). The only per-grade
 > compensation is the TDO **sample** compare, placed late in the low phase
 > (`kCycleTicks_ − LatTicks(L_max + 60 ns)`, re-placed in `ApplySpeed()`).
 >
@@ -126,7 +126,7 @@ Two hard caveats on 2 MHz specifically:
    ~127 ns apart — before the fall: ≈180 + 127 ≈ **307 ns needed vs a 250 ns half-period.**
    A **buffered board that folds data+dir into one BSRR word** needs only one 180 ns transfer,
    which 250 ns allows. **The road to 2 MHz is the folded/buffered architecture, not the
-   single-pin one.** Bench-confirmed: the single-pin path tops out at 1.5 MHz (`SBW_Speed_5`),
+   single-pin one.** Bench-confirmed: the single-pin path tops out at 1.5 MHz (the fastest grade),
    matching this prediction.
 
 ### The read-side term `T_settle` — MEASURED (negligible)
@@ -165,7 +165,7 @@ the rising edge) reaches 1.5 MHz with margin to spare.
    `ApplySpeed()` via the `LatTicks` `constexpr`. The v2 late-write scheme was tried and
    rejected (see below).
 3. **Re-measure `L` on genuine STM32F103 / G431** with `Startup::kTimDmaTiming` and re-grade
-   `SBW_Speed_*` per board; honour the flash-clock floor already documented (see
+   `Board::Sbw::kSpeeds_Hz` per board; honour the flash-clock floor already documented (see
    `project_sbw_speed_limit`). The 300 kHz floor keeps the slowest grade above the
    257–476 kHz flash-clock window.
 

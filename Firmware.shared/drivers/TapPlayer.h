@@ -256,6 +256,18 @@ enum class BusSpeed : uint8_t
 	kFastest,	///< ~9 Mbps — backends may need clock-anticipation at this rate
 };
 
+/// Bit rate of a grade on a transport (Board::Jtag or Board::Sbw), or 0 if the board
+/// does not have that transport
+template <typename Wiring>
+consteval uint32_t SpeedOf(BusSpeed grade)
+{
+	if constexpr (requires { Wiring::kSpeeds_Hz; })
+		return Wiring::kSpeeds_Hz[uint8_t(grade)];
+	else
+		return 0;
+}
+static_assert(uint8_t(BusSpeed::kFastest) + 1 == kSpeedGradeCount);
+
 
 /// Hardware-agnostic JTAG/SBW transport interface used by the TAP layer.
 ///

@@ -27,74 +27,77 @@ using namespace WaveJtag;
 // ── TimSbw type aliases ─────────────────────────────────────────────────────
 //
 // Every board-specific knob comes from the target's platform.h via the SBW
-// contract: SBWDIO (output pin), SBWDIO_In (read-back input pin), SbwDirPolicy
-// (full-CRH direction), the kWaveSbw* timer/channel constants,
-// kWaveSbwCmpComplementary, and kWaveSbwDirTrig. This TU is transport-only and
+// contract: SBWDIO (output pin), SBWDIO_In (read-back input pin) and
+// the members of Board::Sbw. This TU is transport-only and
 // stays board-agnostic.
 
-// Transport class selected by the platform's kWaveSbwSeparateDirDma:
+// Transport class selected by the platform's Board::Sbw::kSeparateDirDma:
 //   true  → TimSbwSTLink (single-pin: separate-CRH direction DMA, echo-pin read-back)
 //   false → TimSbw       (buffered: data+dir folded into one BSRR, separate read pin)
 // Both classes share an identical template signature (TimSbw accepts and ignores
-// kWaveSbwDirTrig — it has no separate direction channel), so one argument list
+// Board::Sbw::kDirTrig — it has no separate direction channel), so one argument list
 // drives the std::conditional. The non-selected branch is only NAMED here, never
 // instantiated, so its members/static_asserts never fire on a board that doesn't use it.
 template <uint32_t Freq, Scan S, NumBits N>
 using TimSbwImpl = std::conditional_t<
-	kWaveSbwSeparateDirDma,
+	Board::Sbw::kSeparateDirDma,
 	TimSbwSTLink<
-		  SysClk, kWaveSbwTimer, kWaveSbwClk, kWaveSbwDataTrig, kWaveSbwSampleTrig
-		, SBWDIO, SBWDIO_In, SbwDirPolicy, Freq, S, N
-		, kWaveSbwCmpComplementary, kWaveSbwDirTrig>,
+		  SysClk, Board::Sbw::kTimer, Board::Sbw::kClk, Board::Sbw::kDataTrig
+		, Board::Sbw::kSampleTrig
+		, SBWDIO, SBWDIO_In, Board::Sbw::DirPolicy, Freq, S, N
+		, Board::Sbw::kClkComplementary, Board::Sbw::kDirTrig>,
 	TimSbw<
-		  SysClk, kWaveSbwTimer, kWaveSbwClk, kWaveSbwDataTrig, kWaveSbwSampleTrig
-		, SBWDIO, SBWDIO_In, SbwDirPolicy, Freq, S, N
-		, kWaveSbwCmpComplementary, kWaveSbwDirTrig>
+		  SysClk, Board::Sbw::kTimer, Board::Sbw::kClk, Board::Sbw::kDataTrig
+		, Board::Sbw::kSampleTrig
+		, SBWDIO, SBWDIO_In, Board::Sbw::DirPolicy, Freq, S, N
+		, Board::Sbw::kClkComplementary, Board::Sbw::kDirTrig>
 >;
+
+/// SBWCLK frequency of the slowest grade
+static constexpr uint32_t kSbwSlowest_Hz = SpeedOf<Board::Sbw>(BusSpeed::kSlowest);
 
 // Per-scan aliases at the slowest speed grade. ApplySpeed() bumps the actual
 // TIM1 prescaler at runtime; the template parameter just picks the Init()
 // baseline for the prescaler computation.
-using TimSbwGoIdle = TimSbwImpl<SBW_Speed_1, Scan::kGoIdle, NumBits::kGoIdle>;
-using TimSbwIr8    = TimSbwImpl<SBW_Speed_1, Scan::kIR,     NumBits::k8>;
-using TimSbwDr8    = TimSbwImpl<SBW_Speed_1, Scan::kDR,     NumBits::k8>;
-using TimSbwDr16   = TimSbwImpl<SBW_Speed_1, Scan::kDR,     NumBits::k16>;
-using TimSbwDr20   = TimSbwImpl<SBW_Speed_1, Scan::kDR,     NumBits::k20>;
-using TimSbwDr32   = TimSbwImpl<SBW_Speed_1, Scan::kDR,     NumBits::k32>;
+using TimSbwGoIdle = TimSbwImpl<kSbwSlowest_Hz, Scan::kGoIdle, NumBits::kGoIdle>;
+using TimSbwIr8    = TimSbwImpl<kSbwSlowest_Hz, Scan::kIR,     NumBits::k8>;
+using TimSbwDr8    = TimSbwImpl<kSbwSlowest_Hz, Scan::kDR,     NumBits::k8>;
+using TimSbwDr16   = TimSbwImpl<kSbwSlowest_Hz, Scan::kDR,     NumBits::k16>;
+using TimSbwDr20   = TimSbwImpl<kSbwSlowest_Hz, Scan::kDR,     NumBits::k20>;
+using TimSbwDr32   = TimSbwImpl<kSbwSlowest_Hz, Scan::kDR,     NumBits::k32>;
 
 // Flash TCLK-strobe burst engine (Issue 2): drives the Gen1/Gen2 FTG clock on SBWDIO
 // while SBWTCK is held static-high (SLAU320AJ §2.2.3.5.2). Reuses TIM1 and the SBW
-// data-BSRR channel (kWaveSbwDataTrig = CH2 → DMA1_CH3) — mutually exclusive with the
+// data-BSRR channel (Board::Sbw::kDataTrig = CH2 → DMA1_CH3) — mutually exclusive with the
 // shift frames, so no extra resource is consumed. Rate is fixed by the flash (~470 kHz),
 // independent of the SBW bus-speed grade. See SbwDev::OnFlashTclk().
 using TimSbwFlash = TimSbwTclk<
 	  SysClk
-	, kWaveSbwTimer
-	, kWaveSbwDataTrig			///< CH2 → DMA1_CH3 (the data-BSRR channel)
+	, Board::Sbw::kTimer
+	, Board::Sbw::kDataTrig			///< CH2 → DMA1_CH3 (the data-BSRR channel)
 	, SBWDIO					///< PB14 — FTG clock / TCLK pulse stream
 >;
 
 // Per-grade Init-only instantiations: each sets TIM1 PSC for its grade.
-using TimSbwInit_1 = TimSbwImpl<SBW_Speed_1, Scan::kDR, NumBits::k8>;
-using TimSbwInit_2 = TimSbwImpl<SBW_Speed_2, Scan::kDR, NumBits::k8>;
-using TimSbwInit_3 = TimSbwImpl<SBW_Speed_3, Scan::kDR, NumBits::k8>;
-using TimSbwInit_4 = TimSbwImpl<SBW_Speed_4, Scan::kDR, NumBits::k8>;
-using TimSbwInit_5 = TimSbwImpl<SBW_Speed_5, Scan::kDR, NumBits::k8>;
+template <BusSpeed kGrade>
+using TimSbwInit = TimSbwImpl<SpeedOf<Board::Sbw>(kGrade), Scan::kDR, NumBits::k8>;
 
 // High-multiplier / low-frequency instance for the TDO read-settle sweep. The
 // large kMult gives fine sub-tick resolution and the low wire frequency a long
 // low phase to walk the sample point across (see Features::sbwSettleMult + the doc).
 template <Scan S, NumBits N>
 using TimSbwSweep = std::conditional_t<
-	kWaveSbwSeparateDirDma,
+	Board::Sbw::kSeparateDirDma,
 	TimSbwSTLink<
-		  SysClk, kWaveSbwTimer, kWaveSbwClk, kWaveSbwDataTrig, kWaveSbwSampleTrig
-		, SBWDIO, SBWDIO_In, SbwDirPolicy, Board::kFeatures.sbwSettle_Hz, S, N
-		, kWaveSbwCmpComplementary, kWaveSbwDirTrig, Board::kFeatures.sbwSettleMult>,
+		  SysClk, Board::Sbw::kTimer, Board::Sbw::kClk, Board::Sbw::kDataTrig
+		, Board::Sbw::kSampleTrig
+		, SBWDIO, SBWDIO_In, Board::Sbw::DirPolicy, Board::kFeatures.sbwSettle_Hz, S, N
+		, Board::Sbw::kClkComplementary, Board::Sbw::kDirTrig, Board::kFeatures.sbwSettleMult>,
 	TimSbw<
-		  SysClk, kWaveSbwTimer, kWaveSbwClk, kWaveSbwDataTrig, kWaveSbwSampleTrig
-		, SBWDIO, SBWDIO_In, SbwDirPolicy, Board::kFeatures.sbwSettle_Hz, S, N
-		, kWaveSbwCmpComplementary, kWaveSbwDirTrig, Board::kFeatures.sbwSettleMult>
+		  SysClk, Board::Sbw::kTimer, Board::Sbw::kClk, Board::Sbw::kDataTrig
+		, Board::Sbw::kSampleTrig
+		, SBWDIO, SBWDIO_In, Board::Sbw::DirPolicy, Board::kFeatures.sbwSettle_Hz, S, N
+		, Board::Sbw::kClkComplementary, Board::Sbw::kDirTrig, Board::kFeatures.sbwSettleMult>
 >;
 using SweepIr8 = TimSbwSweep<Scan::kIR, NumBits::k8>;
 
@@ -153,7 +156,7 @@ bool SbwDev::OnOpen()
 	s_sbw_have_in_flight_ = false;
 	s_sbw_tclk_high = true;
 	TimSbwDr8::ReleaseDma();		// clear stale DMA EN bits before re-Setup
-	TimSbwInit_1::Init();			// GPIO AF, TIM1, both DMAs, DirPolicy
+	TimSbwInit<BusSpeed::kSlowest>::Init();			// GPIO AF, TIM1, both DMAs, DirPolicy
 	return true;
 }
 
@@ -191,11 +194,11 @@ void SbwDev::SetSpeed(BusSpeed speed)
 {
 	switch (speed)
 	{
-	case BusSpeed::kSlowest: TimSbwInit_1::ApplySpeed(); break;	// 300 kHz — floor (>275 kHz flash-clock min)
-	case BusSpeed::kSlow:    TimSbwInit_2::ApplySpeed(); break;	// 600 kHz
-	case BusSpeed::kMedium:  TimSbwInit_3::ApplySpeed(); break;	// 750 kHz
-	case BusSpeed::kFast:    TimSbwInit_4::ApplySpeed(); break;	// 1.0 MHz — safe default top
-	case BusSpeed::kFastest: TimSbwInit_5::ApplySpeed(); break;	// 1.5 MHz — good/short cabling only
+	case BusSpeed::kSlowest: TimSbwInit<BusSpeed::kSlowest>::ApplySpeed(); break;
+	case BusSpeed::kSlow:    TimSbwInit<BusSpeed::kSlow>::ApplySpeed(); break;
+	case BusSpeed::kMedium:  TimSbwInit<BusSpeed::kMedium>::ApplySpeed(); break;
+	case BusSpeed::kFast:    TimSbwInit<BusSpeed::kFast>::ApplySpeed(); break;
+	case BusSpeed::kFastest: TimSbwInit<BusSpeed::kFastest>::ApplySpeed(); break;
 	}
 }
 
@@ -503,7 +506,7 @@ JtagPending<uint32_t> SbwDev::OnDrShift32(uint32_t data)
 static ALWAYS_INLINE void SbwBbSettle() { StopWatch().Delay<Usec(1)>(); }
 
 /// Half-duplex turnaround (PB14 only — leaves the GPIO-driven SBWTCK on PB13
-/// untouched, unlike the full-CRH SbwDirPolicy used by the DMA frames).
+/// untouched, unlike the full-CRH Board::Sbw::DirPolicy used by the DMA frames).
 ///
 /// The two board families need genuinely different primitives, not the same one:
 /// on the single-pin board (STLinkV2) SbwDioDrive_Bb/SbwDioRelease_Bb are two
@@ -515,20 +518,20 @@ static ALWAYS_INLINE void SbwBbSettle() { StopWatch().Delay<Usec(1)>(); }
 /// bare SetHigh()/SetLow() (BSRR/BRR only, no CRL/CRH touch), not a bus
 /// reconfiguration. SBW_RD's mode is established once, at acquire time
 /// (SbwBusOnPins / DirPolicy::Init()), not re-applied every bit-bang turnaround.
-/// kWaveSbwSeparateDirDma is the existing board selector for this split (see
+/// Board::Sbw::kSeparateDirDma is the existing board selector for this split (see
 /// TimSbwImpl above). LA-confirmed (2026-07-26): on BluePill, SetupPinMode()
 /// alone left SBW_RD flat in release through the whole bit-banged TCLK strobe,
 /// explaining the garbage descriptor read.
 static ALWAYS_INLINE void SbwBbDioDrive()
 {
-	if constexpr (kWaveSbwSeparateDirDma)
+	if constexpr (Board::Sbw::kSeparateDirDma)
 		SbwDioDrive_Bb::SetupPinMode();	// single-pin: drive = switch mode to output
 	else
 		SbwDioDrive_Bb::SetLow();			// buffered: mode is constant; drive = SBW_RD low
 }
 static ALWAYS_INLINE void SbwBbDioRelease()
 {
-	if constexpr (kWaveSbwSeparateDirDma)
+	if constexpr (Board::Sbw::kSeparateDirDma)
 		SbwDioRelease_Bb::SetupPinMode();	// single-pin: release = switch mode to floating input
 	else
 		SbwDioRelease_Bb::SetHigh();		// buffered: release = SBW_RD high
@@ -739,7 +742,7 @@ void SbwDev::OnFlashTclk(uint32_t min_pulses)
 	// the shift-frame timer channels, all three DMAs and the direction script; SetSpeed()
 	// re-applies the active grade's PSC + TDO sample compare. Hand PB13 back to CH1N AF.
 	SbwClkToAf::Setup();			// PB13 → TIM1_CH1N AF (SBWCLK) for DMA frames
-	TimSbwInit_1::Init();
+	TimSbwInit<BusSpeed::kSlowest>::Init();
 	SetSpeed(speed_);
 }
 

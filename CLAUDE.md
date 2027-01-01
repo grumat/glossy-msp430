@@ -76,6 +76,7 @@ dotnet run --project UnitTest/UnitTest.csproj
 3. **Platform configuration**: each `target.*/platform.h` ends with a `struct Board` that uses the types in `Firmware.shared/config/BoardConfig.h`:
    - `Board::kFeatures` (`Features`): startup mode, SWO speed, GDB options, diagnostics. List only what differs from the defaults
    - `Board::kGdbUsart`: the GDB serial port
+   - `Board::Jtag`: timer, SPI, DMA trigger and speed grades of JTAG; `Board::Sbw`: the same for Spy-Bi-Wire, or `NotFitted`. `ValidateBoard()` rejects DMA channel clashes
    - `Board::Sense`, `Board::Drive`, `Board::DmaProbe`: subsystem wiring, or `NotFitted`
    - `OPT_SBW_IMPLEMENTATION` (`OPT_SBW_IMPL_OFF` or `OPT_SBW_IMPL_TIM`, in `platform-defs.h`) is still a macro, because it excludes whole source files
 

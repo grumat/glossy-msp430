@@ -29,7 +29,7 @@ its complementary-output polarity differ per board:
 | JTDO | PA6 = SPI1_MISO | PA6 = SPI1_MISO |
 | JTMS | PB14 = **TIM1_CH2N** (complementary output) | PA9 = **TIM1_CH2** (regular output) |
 
-`kWaveJtagTmsCmpComplementary` (in each `platform.h`) tells `DtrigJtag<>` which of
+`Board::Jtag::kTmsComplementary` tells `DtrigJtag<>` which of
 the two cases it's in: `true` (STLinkV2, CH2N) or `false` (BluePill, CH2, matching
 the G431 target too). The two paths produce the same TMS waveform through different
 PWM-mode/polarity combinations — see the `DtrigJtag.h` header comment for the
@@ -56,9 +56,9 @@ pull-up input to release the line.
 |------------|-------------|---------|
 | SPI1_RX | DMA1_CH2 | JTDO receive bytes |
 | SPI1_TX | DMA1_CH3 | JTDI transmit bytes (bytes 1..N−1; byte 0 is preloaded directly in the critical section) |
-| TIM1_CH3 (STLinkV2's `kWaveJtagTmsRld1`) | DMA1_CH6 | Single-element write that reloads CCR2 with the exit-pulse compare value |
-| TIM1_CH4 (BluePill's `kWaveJtagTmsRld1`) | DMA1_CH4 | Same, chosen instead of CH3 only because BluePill's SPI RX/TX already occupy DMA1_CH2/CH3 |
-| TIM1_CH2 / CH2N (`kWaveJtagTms`) | — (no DMA) | JTMS pin, driven purely by the timer's own PWM output — this is the whole point of the design: **TMS costs zero DMA bandwidth** |
+| TIM1_CH3 (STLinkV2's `Board::Jtag::kTmsReload`) | DMA1_CH6 | Single-element write that reloads CCR2 with the exit-pulse compare value |
+| TIM1_CH4 (BluePill's `Board::Jtag::kTmsReload`) | DMA1_CH4 | Same, chosen instead of CH3 only because BluePill's SPI RX/TX already occupy DMA1_CH2/CH3 |
+| TIM1_CH2 / CH2N (`Board::Jtag::kTms`) | — (no DMA) | JTMS pin, driven purely by the timer's own PWM output — this is the whole point of the design: **TMS costs zero DMA bandwidth** |
 
 There is only **one** reload channel (`kTmsRld1`), not two — it's reused: for a
 `kDR` scan its DMA fires once, at the entry→shift boundary, to rewrite CCR2 with
@@ -73,7 +73,7 @@ exit; that no longer exists in the current `DtrigJtag<>` template signature.)
 ### SPI Configuration
 
 SPI1 runs in **Mode 3** (CPOL=1, CPHA=1): SCK idles high, data is sampled on the
-falling edge. Baud rate is one of five grades (0.5625 MHz → 9 MHz, `JTCK_Speed_1..5`).
+falling edge. Baud rate is one of five grades (0.5625 MHz → 9 MHz, `Board::Jtag::kSpeeds_Hz`).
 Each byte transferred is 8 JTCK cycles.
 
 ### TIM1: PWM-mode TMS generation
@@ -257,20 +257,21 @@ exists now).
 
 ```cpp
 // One SPI template per speed grade
-using SpiJtagDevType<JTCK_Speed_1..5>;   // 0.5625 / 1.125 / 2.25 / 4.5 / 9 MHz
+template <uint32_t SPEED> struct SpiJtagDevType;   // 0.5625 / 1.125 / 2.25 / 4.5 / 9 MHz
 
 // Platform-bound alias — bakes in timer/channel/complementary-flag per board
 template <typename SpiDev, uint32_t Freq, Scan S, NumBits N>
-using DtrigImpl = DtrigJtag<SysClk, kWaveJtagTimer, kWaveJtagTms, kWaveJtagTmsRld1,
-                            SpiDev, Freq, S, N, kWaveJtagTmsCmpComplementary>;
+using DtrigImpl = DtrigJtag<SysClk, Board::Jtag::kTimer, Board::Jtag::kTms, Board::Jtag::kTmsReload,
+                            SpiDev, Freq, S, N, Board::Jtag::kTmsComplementary>;
 
 // Scan-type aliases (all use grade-1 SPI type; actual baud is set at OnOpen/SetSpeed time)
-using DtrigGoIdle = DtrigImpl<SpiJtagDev, JTCK_Speed_1, Scan::kGoIdle, NumBits::kGoIdle>;
-using DtrigIr8    = DtrigImpl<SpiJtagDev, JTCK_Speed_1, Scan::kIR, NumBits::k8>;
-using DtrigDr8/16/20/32 = DtrigImpl<SpiJtagDev, JTCK_Speed_1, Scan::kDR, NumBits::k8/16/20/32>;
+using DtrigGoIdle = DtrigImpl<SpiJtagDev, kJtckSlowest_Hz, Scan::kGoIdle, NumBits::kGoIdle>;
+using DtrigIr8    = DtrigImpl<SpiJtagDev, kJtckSlowest_Hz, Scan::kIR, NumBits::k8>;
+using DtrigDr8/16/20/32 = DtrigImpl<SpiJtagDev, kJtckSlowest_Hz, Scan::kDR, NumBits::k8/16/20/32>;
 
 // Per-grade Init-only instantiations (only Init()/ApplySpeed() called on these)
-using DtrigInit_1..5 = DtrigImpl<SpiJtagDevType<JTCK_Speed_N>, JTCK_Speed_N, Scan::kDR, NumBits::k8>;
+template <BusSpeed kGrade>
+using DtrigInit = DtrigImpl<SpiJtagDevType<SpeedOf<Board::Jtag>(kGrade)>, SpeedOf<Board::Jtag>(kGrade), Scan::kDR, NumBits::k8>;
 ```
 
 ### Async shift pattern
@@ -300,7 +301,7 @@ the TAP is in Run-Test/Idle and TMS=0 on every edge just keeps it there.
 MSP430 flash operations need a sustained ~450 kHz JTCLK for thousands of cycles.
 This build uses `OPT_JTCLK_IMPL_SPI` (see `Firmware.shared/util/WaveSet.h`): JTCK
 (PA5) is parked GPIO-high (`AcquireSpiClkMuted()`), and a *different* SPI baud
-(`SpiJtmsWave`, `kJtclkSpiClock`) streams a precomputed bit pattern (`gJtmsWave`)
+(`SpiJtmsWave`, `Board::Jtag::kTclkSpi_Hz`) streams a precomputed bit pattern (`gJtmsWave`)
 out of MOSI (PA7 = JTDI, which doubles as JTCLK in Run-Test/Idle) — each JTCLK cycle
 costs 2 SPI bits (one full SCK toggle), since the waveform is literally the SPI
 clock's own toggling reinterpreted as data. This entirely avoids touching TIM2/TIM3
@@ -379,9 +380,9 @@ TCK rise-to-rise window; ~50% is the safe target.
 | `Firmware.shared/util/DtrigJtag.h` | Template class: render, start, wait, decode. Its own top-of-file comment is the most detailed/authoritative source on the PWM mechanism. |
 | `Firmware.shared/drivers/JtagDev.dtrig.cpp` | `JtagDev` virtual method implementations, per-grade `cnt_offset` table |
 | `Firmware.shared/util/WaveSet.h` | `SpiJtmsWave`/`gJtmsWave` — the SPI-waveform flash-TCLK generator (`OPT_JTCLK_IMPL_SPI`) |
-| `target.stlinv2/platform.h` | STLinkV2 pin aliases, `kWaveJtagTms*` constants (CH2N/PB14) |
-| `Firmware.shared/config/JigaBoard.h` | BluePill (F103 and G431) pin aliases, `kWaveJtagTms*` constants (CH2/PA9) |
-| `target.bluepill*/platform.h` | `kWaveJtagTmsRld1`, speed grades, clocks |
+| `target.stlinv2/platform.h` | STLinkV2 pin aliases, `Board::Jtag` (TMS on CH2N/PB14) |
+| `Firmware.shared/config/JigaBoard.h` | BluePill (F103 and G431) pin aliases, `JigaJtag` (TMS on CH2/PA9) |
+| `target.bluepill*/platform.h` | `Board::Jtag` (`kTmsReload`, speed grades), clocks |
 | `Firmware.shared/platform-defs.h` | `OPT_JTAG_IMPL_DTRIG`, `OPT_JTCLK_IMPL_SPI`/`OPT_JTCLK_IMPL_TIM_DMA` |
 | `Firmware.shared/stdproj.h` | `OPT_INCLUDE_JTAG_DTRIG_` guard |
 | `Firmware.shared/util/JtagFrame.h` | `Scan` and `NumBits` enum classes |

@@ -11,7 +11,7 @@ DMA-request → register-write latency** of an MCU so the `TimSbw` phase budget
   for a finer slice). Defaults are in `Firmware.shared/config/BoardConfig.h`.
 
 It deliberately rebuilds the `TimSbw` timer+DMA machinery (TIM1 advanced timer, PWM clock
-channel on `kWaveSbwClk`, two SBW frozen-compare DMA-trigger channels, SBWDIO/PB14,
+channel on `Board::DmaProbe::kClkCh`, two SBW frozen-compare DMA-trigger channels, SBWDIO/PB14,
 SBWCLK/PB13) from raw `bmt` primitives with **no include dependency on `TimSbw.h`**, so it
 ports cleanly to the STM32G431 (and genuine STM32F103) later.
 
@@ -97,7 +97,7 @@ resolution).
   worst**. A BSRR write requested at compare tick *N* actually appears on the pin around
   tick *N+1.5* in the worst case. TimSbw sets data up at `kPhaseData_=1` and the SBWCLK
   capture (fall) is at `kPhaseClk_=4` — a 3-tick (375 ns) gap, comfortably > 180 ns, so
-  data-before-capture is **safe at mult=8 across all current grades** (even SBW_Speed_5 =
+  data-before-capture is **safe at mult=8 across all current grades** (even the fastest grade =
   1.2 MHz → tick 104 ns → 3 ticks = 312 ns > 180 ns).
 - **inter-DMA gap ≈ 127 ns avg, 155 ns worst** ≈ **1.0–1.24 ticks**. This is the key
   finding: when two DMA channels are triggered at the *same* compare, the second lands a

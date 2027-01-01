@@ -378,7 +378,7 @@ int MonitorCmd::Version(Parser &)
 }
 
 
-// Bus-speed grades, mapped to the per-transport rate constants from platform.h.
+// Bus-speed grades, mapped to the per-transport rates in platform.h.
 // The five entries match the BusSpeed enum order (kSlowest..kFastest).
 struct SpeedGrade
 {
@@ -388,24 +388,20 @@ struct SpeedGrade
 	uint32_t	sbw_hz;
 };
 
-// SBW rate constants only exist on targets that compile the SBW driver; when it
-// is off the transport can never be SBW, so the column is unused — fall back to 0.
-#if OPT_INCLUDE_SBW_TIM_
-#	define GLOSSY_SBW_HZ(n)	SBW_Speed_##n
-#else
-#	define GLOSSY_SBW_HZ(n)	0u
-#endif
+/// Collects the rates of a grade; sbw_hz is 0 on a board without SBW
+static consteval SpeedGrade MakeSpeedGrade(const char *name, BusSpeed grade)
+{
+	return { name, grade, SpeedOf<Board::Jtag>(grade), SpeedOf<Board::Sbw>(grade) };
+}
 
 static const SpeedGrade kSpeedGrades[] =
 {
-	{ "slowest", BusSpeed::kSlowest, JTCK_Speed_1, GLOSSY_SBW_HZ(1) },
-	{ "slow",    BusSpeed::kSlow,    JTCK_Speed_2, GLOSSY_SBW_HZ(2) },
-	{ "medium",  BusSpeed::kMedium,  JTCK_Speed_3, GLOSSY_SBW_HZ(3) },
-	{ "fast",    BusSpeed::kFast,    JTCK_Speed_4, GLOSSY_SBW_HZ(4) },
-	{ "fastest", BusSpeed::kFastest, JTCK_Speed_5, GLOSSY_SBW_HZ(5) },
+	MakeSpeedGrade("slowest", BusSpeed::kSlowest),
+	MakeSpeedGrade("slow",    BusSpeed::kSlow),
+	MakeSpeedGrade("medium",  BusSpeed::kMedium),
+	MakeSpeedGrade("fast",    BusSpeed::kFast),
+	MakeSpeedGrade("fastest", BusSpeed::kFastest),
 };
-
-#undef GLOSSY_SBW_HZ
 
 
 // Look up a speed grade by name (case-insensitive). Returns nullptr if unknown.

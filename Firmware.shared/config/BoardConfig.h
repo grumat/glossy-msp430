@@ -1,5 +1,7 @@
 #pragma once
 
+#include <iterator>		// std::size
+
 /*
 Types that a target's platform.h uses to describe its board.
 
@@ -108,6 +110,142 @@ struct Features
 };
 
 
+/// Number of bus speed grades; the order is that of BusSpeed, slowest first
+static constexpr size_t kSpeedGradeCount = 5;
+
+/// Members of `Board::Jtag`
+template <typename T>
+concept JtagWiring = requires
+{
+	/// SPI that carries JTCK, JTDI and JTDO
+	Spi::Iface{ T::kSpi };
+	/// Timer that drives JTMS
+	Timer::Unit{ T::kTimer };
+	/// Timer channel of the JTMS pin
+	Timer::Channel{ T::kTms };
+	/// JTMS is on the complementary output (CHxN) of that channel
+	bool{ T::kTmsComplementary };
+	/// Timer channel whose compare DMA reloads the TMS CCR at the end of the entry pulse
+	Timer::Channel{ T::kTmsReload };
+	/// JTCK frequency of each grade, in Hz
+	requires std::size(T::kSpeeds_Hz) == kSpeedGradeCount;
+	/// JTCLK wave that SPI MOSI streams during flash operations (util/WaveSet.h): SPI
+	/// bits per JTCLK period, and periods in the precomputed buffer
+	unsigned{ T::kTclkBitsPerPeriod };
+	unsigned{ T::kTclkPeriods };
+	/// SPI clock while streaming that wave
+	uint32_t{ T::kTclkSpi_Hz };
+};
+
+/// Members of `Board::Sbw`, unless it is NotFitted
+template <typename T>
+concept SbwWiring = requires
+{
+	requires T::kFitted;
+	/// Timer that paces the SBW frames
+	Timer::Unit{ T::kTimer };
+	/// Timer channel of the SBWCLK pin
+	Timer::Channel{ T::kClk };
+	/// SBWCLK is on the complementary output (CHxN) of that channel
+	bool{ T::kClkComplementary };
+	/// Timer channels whose compare DMA writes the data, samples the bus and, only with
+	/// kSeparateDirDma, writes the direction
+	Timer::Channel{ T::kDataTrig };
+	Timer::Channel{ T::kSampleTrig };
+	Timer::Channel{ T::kDirTrig };
+	/// true: a single data pin that changes its mode, with a DMA of its own (TimSbwSTLink);
+	/// false: a buffer whose direction pin is written together with the data (TimSbw)
+	bool{ T::kSeparateDirDma };
+	/// How the direction changes: config/DirPolicy_*.h
+	typename T::DirPolicy;
+	/// SBWCLK frequency of each grade, in Hz
+	requires std::size(T::kSpeeds_Hz) == kSpeedGradeCount;
+};
+
+
+/// Every request has a DMA channel (the Ids are bmt's Dma::AnyID types)
+template <typename... Ids>
+consteval bool HasDmaChannels()
+{
+	return ((Ids::kChan_ != Dma::Chan::kNone) && ...);
+}
+
+/// No two requests share a DMA channel
+template <typename First, typename... Rest>
+consteval bool AreDmaChannelsDistinct()
+{
+	if constexpr (sizeof...(Rest) == 0)
+		return true;
+	else
+		return ((First::kItf_ != Rest::kItf_ || First::kChan_ != Rest::kChan_) && ...)
+			&& AreDmaChannelsDistinct<Rest...>();
+}
+
+/// Each speed grade is faster than the one before
+template <typename Wiring>
+consteval bool AreSpeedsAscending()
+{
+	for (size_t i = 1; i < std::size(Wiring::kSpeeds_Hz); ++i)
+		if (Wiring::kSpeeds_Hz[i] <= Wiring::kSpeeds_Hz[i - 1])
+			return false;
+	return Wiring::kSpeeds_Hz[0] != 0;
+}
+
+
+template <typename J>
+consteval bool ValidateJtag()
+{
+	static_assert(JtagWiring<J>, "Board::Jtag is incomplete: see JtagWiring");
+	if constexpr (JtagWiring<J>)
+	{
+		static_assert(AreSpeedsAscending<J>(), "Board::Jtag: kSpeeds_Hz must be ascending");
+		static_assert(J::kTclkBitsPerPeriod * J::kTclkPeriods % 8 == 0,
+			"Board::Jtag: the JTCLK wave must fill whole SPI bytes");
+		static_assert(J::kTmsReload != J::kTms,
+			"Board::Jtag: kTmsReload must not be the channel of the TMS pin");
+
+		using Reload = Timer::DmaChInfo<J::kTimer, J::kTmsReload>;
+		using SpiDma = Spi::DmaSpiInfo<J::kSpi>;
+		static_assert(HasDmaChannels<Reload, typename SpiDma::Rx, typename SpiDma::Tx>(),
+			"Board::Jtag: a DMA request has no channel on this MCU");
+		static_assert(AreDmaChannelsDistinct<Reload, typename SpiDma::Rx, typename SpiDma::Tx>(),
+			"Board::Jtag: kTmsReload shares a DMA channel with the SPI");
+	}
+	return true;
+}
+
+
+template <typename S>
+consteval bool ValidateSbw()
+{
+	static_assert(SbwWiring<S>, "Board::Sbw is incomplete: see SbwWiring");
+	if constexpr (SbwWiring<S>)
+	{
+		static_assert(AreSpeedsAscending<S>(), "Board::Sbw: kSpeeds_Hz must be ascending");
+
+		using Data = Timer::DmaChInfo<S::kTimer, S::kDataTrig>;
+		using Sample = Timer::DmaChInfo<S::kTimer, S::kSampleTrig>;
+		using Dir = Timer::DmaChInfo<S::kTimer, S::kDirTrig>;
+		static_assert(S::kClk != S::kDataTrig && S::kClk != S::kSampleTrig,
+			"Board::Sbw: a DMA trigger uses the channel of the SBWCLK pin");
+		static_assert(HasDmaChannels<Data, Sample>(),
+			"Board::Sbw: a DMA request has no channel on this MCU");
+		static_assert(AreDmaChannelsDistinct<Data, Sample>(),
+			"Board::Sbw: kDataTrig and kSampleTrig share a DMA channel");
+		if constexpr (S::kSeparateDirDma)
+		{
+			static_assert(S::kClk != S::kDirTrig,
+				"Board::Sbw: a DMA trigger uses the channel of the SBWCLK pin");
+			static_assert(HasDmaChannels<Dir>(),
+				"Board::Sbw: a DMA request has no channel on this MCU");
+			static_assert(AreDmaChannelsDistinct<Data, Sample, Dir>(),
+				"Board::Sbw: kDirTrig shares a DMA channel");
+		}
+	}
+	return true;
+}
+
+
 /// Checks the settings of a board; stdproj.h calls it for the active one.
 /// kHasSbw tells if the SBW driver is compiled in.
 template <typename B, bool kHasSbw>
@@ -120,6 +258,19 @@ consteval bool ValidateBoard()
 		"fDefaultSbw needs SBW, but the board has no SBW driver");
 	static_assert(f.startup != Startup::kTimDmaTiming || B::DmaProbe::kFitted,
 		"Startup::kTimDmaTiming needs Board::DmaProbe");
+	static_assert(ValidateJtag<typename B::Jtag>());
+	static_assert(!kHasSbw || B::Sbw::kFitted,
+		"OPT_SBW_IMPLEMENTATION enables SBW, but Board::Sbw is NotFitted");
+	if constexpr (B::Sbw::kFitted)
+		static_assert(ValidateSbw<typename B::Sbw>());
+	if constexpr (B::DmaProbe::kFitted)
+	{
+		using P = typename B::DmaProbe;
+		using TrigA = Timer::DmaChInfo<P::kTimer, P::kTrigACh>;
+		using TrigB = Timer::DmaChInfo<P::kTimer, P::kTrigBCh>;
+		static_assert(HasDmaChannels<TrigA, TrigB>() && AreDmaChannelsDistinct<TrigA, TrigB>(),
+			"Board::DmaProbe: the triggers need a DMA channel each");
+	}
 	static_assert(f.swo_Hz != 0, "swo_Hz must not be zero");
 	static_assert(f.shortQueryReply <= 16, "the MSP430 has 16 registers");
 	static_assert(f.sbwDmaLatMin_ns <= f.sbwDmaLatMax_ns, "SBW DMA latency range is reversed");
@@ -127,6 +278,8 @@ consteval bool ValidateBoard()
 	if constexpr (B::Drive::kFitted)
 	{
 		using D = typename B::Drive;
+		static_assert(D::PwmTimer::kTimerNum_ != B::Jtag::kTimer,
+			"Board::Drive: the PWM timer is in use by JTAG");
 		static_assert(D::kMin_mV <= D::kMax_mV, "Board::Drive: kMin_mV is above kMax_mV");
 		static_assert(D::kDefault_mV >= D::kMin_mV && D::kDefault_mV <= D::kMax_mV,
 			"Board::Drive: kDefault_mV is out of range");

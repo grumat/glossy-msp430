@@ -24,6 +24,7 @@ difference a template parameter instead.
 Include it from platform.h, after `using namespace Bmt` and `Bmt::Gpio`.
 */
 
+#include "config/DirPolicy_BsrrMux.h"
 #include "drivers/BusStates.h"
 #include "drivers/LedStates.h"
 
@@ -89,30 +90,6 @@ using SBWCLK = JTCK;
 /// GPIOA, so the buffered TimSbw can fold both into one BSRR write. Pin is also
 /// TIM1_CH3-capable — reserved for a hardware-timed direction toggle later.
 using SBW_RD = AnyOut<Port::PA, 10, Speed::kSlow, Level::kHigh>;
-
-/// SBW direction-flip policy for this jiga — buffered/optimized variant. The
-/// direction-script DMA writes one BSRR word per phase boundary to GPIOA->BSRR;
-/// only the PA10 (SBW_RD) bit toggles. See "DirPolicy contract" in
-/// .claude/docs/drivers/TIM_SBW_DRIVER.md.
-struct DirPolicy_PA10_BsrrMux
-{
-	static constexpr unsigned kWordsPerFlip = 1;
-	static void Init() {}			///< no-op — both arrays are constexpr
-	// Board wiring (hardware spec): SBW_RD (PA10) = 0 → SBWDIO drives OUT (PA7);
-	// SBW_RD = 1 → read the bus on PA6. So "drive output" pulls PA10 LOW and
-	// "release to read" drives PA10 HIGH — see SetBusState / README States table.
-	static const uint32_t* DriveOutput()
-	{
-		static constexpr uint32_t v[1] = { 1u << (10 + 16) };	///< BSRR reset PA10 → 0 → dir→OUT
-		return v;
-	}
-	static const uint32_t* DriveInput()
-	{
-		static constexpr uint32_t v[1] = { 1u << 10 };			///< BSRR set PA10 → 1 → dir→READ
-		return v;
-	}
-	static volatile uint32_t* DirRegister() { return &GPIOA->BSRR; }
-};
 
 /// === Bus buffer-enable lines (negative logic: DISxxx HIGH ⇒ buffer tri-stated).
 /// Grouped per the "Bus buffer control" table in Hardware/BluePill-G431/README.md.
@@ -257,30 +234,44 @@ using JtagGpioOn = AnyPinGroup <Port::PA
 >;
 
 
-/// SPI1 carries JTCK (SCK/PA5), JTDI (MOSI/PA7), JTDO (MISO/PA6); TIM1 drives TMS only
-static constexpr Spi::Iface kSpiForJtag = Spi::Iface::k1;
-/// Main JTAG signal generation (must be an advanced timer)
-static constexpr Timer::Unit kWaveJtagTimer = Timer::kTim1;
-/// JTMS is on TIM1_CH2 (PA9)
-static constexpr Timer::Channel kWaveJtagTms = Timer::Channel::k2;
-/// JTMS uses the regular output, not CHN. Tells DtrigJtag to drive the main CH output
-/// via Output::kInverted (CCxP=1) + PWM1; on the F103 that combination empirically
-/// produces TMS=HIGH for the entry pulse and LOW for the shift portion. See the TmsOut
-/// comment in DtrigJtag.h.
-static constexpr bool kWaveJtagTmsCmpComplementary = false;
+/// JTAG wiring. The target adds the members that depend on the MCU (see JtagWiring in
+/// config/BoardConfig.h).
+struct JigaJtag
+{
+	/// SPI1 carries JTCK (SCK/PA5), JTDI (MOSI/PA7), JTDO (MISO/PA6); the timer drives
+	/// TMS only
+	static constexpr Spi::Iface kSpi = Spi::Iface::k1;
+	/// Must be an advanced timer
+	static constexpr Timer::Unit kTimer = Timer::kTim1;
+	/// JTMS is on TIM1_CH2 (PA9)
+	static constexpr Timer::Channel kTms = Timer::Channel::k2;
+	/// JTMS uses the regular output, not CHN. Tells DtrigJtag to drive the main CH output
+	/// via Output::kInverted (CCxP=1) + PWM1; on the F103 that combination empirically
+	/// produces TMS=HIGH for the entry pulse and LOW for the shift portion. See the TmsOut
+	/// comment in DtrigJtag.h.
+	static constexpr bool kTmsComplementary = false;
+};
 
 
-/// SBW also uses TIM1: JTAG and SBW never run together.
-static constexpr Timer::Unit kWaveSbwTimer = Timer::kTim1;
-/// SBWCLK is on TIM1_CH1 (PA8), which the board bridges to PA5 (the TCK net)
-static constexpr Timer::Channel kWaveSbwClk = Timer::Channel::k1;
-/// CH1 is a regular output
-static constexpr bool kWaveSbwCmpComplementary = false;
-/// Buffered board: the direction bit is folded into the data BSRR word, and the bus is
-/// read on a separate pin. Selects TimSbw in SbwDev.tim.cpp.
-static constexpr bool kWaveSbwSeparateDirDma = false;
-/// Direction is the SBW_RD bit (PA10), on the same GPIO port as the data pin (PA7)
-using SbwDirPolicy = DirPolicy_PA10_BsrrMux;
+/// SBW wiring. The target adds the members that depend on the MCU (see SbwWiring in
+/// config/BoardConfig.h).
+struct JigaSbw
+{
+	static constexpr bool kFitted = true;
+	/// The same timer as JTAG, which never runs together with SBW
+	static constexpr Timer::Unit kTimer = Timer::kTim1;
+	/// SBWCLK is on TIM1_CH1 (PA8), which the board bridges to PA5 (the TCK net)
+	static constexpr Timer::Channel kClk = Timer::Channel::k1;
+	/// CH1 is a regular output
+	static constexpr bool kClkComplementary = false;
+	/// Buffered board: the direction bit is folded into the data BSRR word, and the bus
+	/// is read on a separate pin. Selects TimSbw in SbwDev.tim.cpp.
+	static constexpr bool kSeparateDirDma = false;
+	/// Direction is the SBW_RD bit (PA10)
+	using DirPolicy = DirPolicy_BsrrMux<SBW_RD>;
+	static_assert(DirPolicy::kPortBase_ == SBWDIO::kPortBase_,
+		"SBW_RD and SBWDIO must be on the same port: one BSRR word writes both");
+};
 
 
 // ── SBW bit-bang entry / clock pins (consumed by SbwDev.cpp / SbwDev.tim.cpp) ──

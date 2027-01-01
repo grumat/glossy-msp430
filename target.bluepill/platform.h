@@ -11,7 +11,7 @@ F1 specifics vs the G431 target:
   - AFIO is required (USART1 remap to PB6/PB7, TRACESWO); G4 has no AFIO.
   - DMA1 has fixed channel↔request mapping (no DMAMUX). JTMS is on TIM1_CH2 (PA9);
     the TMS-CCR-reload DMA trigger is TIM1_CH4 → DMA1_CH4, picked because SPI1_RX =
-    DMA1_CH2 and SPI1_TX = DMA1_CH3 are taken (see kWaveJtagTmsRld1).
+    DMA1_CH2 and SPI1_TX = DMA1_CH3 are taken (see Board::Jtag).
 */
 #pragma once
 
@@ -79,49 +79,6 @@ using SysClk = Clocks::AnySycClk<
 	>;
 
 
-/* SPI interface grades — used by both SPI and DTRIG modes */
-/// Constant for 9 MHz communication grade
-static constexpr uint32_t JTCK_Speed_5 = 9000000UL;
-/// Constant for 4.5 MHz communication grade
-static constexpr uint32_t JTCK_Speed_4 = 4500000UL;
-/// Constant for 2.25 MHz communication grade
-static constexpr uint32_t JTCK_Speed_3 = 2250000UL;
-/// Constant for 1.125 MHz communication grade
-static constexpr uint32_t JTCK_Speed_2 = 1125000UL;
-/// Constant for 0.563 MHz communication grade
-static constexpr uint32_t JTCK_Speed_1 = 562500UL;
-
-/* SBW wire-rate grades. Floor is the flash timing generator (f_FTG must stay in
-// 257-476 kHz), so the slowest grade can't drop below ~275 kHz. Values mirror
-// target.stlinv2 — fine-tune per board at the bench. */
-static constexpr uint32_t SBW_Speed_5 = 1300000UL;	///< top — good/short cabling only
-static constexpr uint32_t SBW_Speed_4 = 1100000UL;	///< safe default top speed
-static constexpr uint32_t SBW_Speed_3 = 900000UL;
-static constexpr uint32_t SBW_Speed_2 = 600000UL;
-static constexpr uint32_t SBW_Speed_1 = 300000UL;	///< slowest: can't go below 275 kHz (min flash clock)
-
-
-/// TIM1 channel whose compare DMA reloads the TMS CCR at the end of the entry pulse.
-/// On the F1 the channel↔DMA map is fixed: CH4 → DMA1_CH4 is free, while SPI1_RX uses
-/// DMA1_CH2 (also CH1) and SPI1_TX uses DMA1_CH3 (also CH2).
-static constexpr Timer::Channel kWaveJtagTmsRld1 = Timer::Channel::k4;
-
-/* TIM1 channels that trigger the SBW DMA. They reuse the DMA channels of JTAG, which
-// never runs together with SBW. */
-static constexpr Timer::Channel kWaveSbwDataTrig     = Timer::Channel::k2;	///< → DMA1_CH3 (composite data|dir BSRR)
-static constexpr Timer::Channel kWaveSbwSampleTrig   = Timer::Channel::k4;	///< → DMA1_CH4 (IDR sample)
-static constexpr Timer::Channel kWaveSbwDirTrig      = Timer::Channel::k3;	///< unused on a buffered board
-
-
-/// JTCLK wave streamed out of SPI MOSI during flash operations (util/WaveSet.h):
-/// SPI bits per JTCLK period, and periods in the precomputed buffer. Their product
-/// must be a multiple of 8.
-static constexpr unsigned kJtclkBitsPerPeriod = 10;
-static constexpr unsigned kJtclkPeriods = 4;
-/// SPI clock while streaming: JTCLK = 4.5 MHz / 10 = 450 kHz
-static constexpr uint32_t kJtclkSpiClock = 4500000UL;
-
-
 using TickTimer = Timer::SysTickCounter<SysClk>;
 
 
@@ -133,6 +90,32 @@ struct Board
 	static constexpr Features kFeatures{
 		.startup = Startup::kGdb,
 		.swo_Hz = 1125000,
+	};
+
+	/// JTAG wiring
+	struct Jtag : JigaJtag
+	{
+		static constexpr uint32_t kSpeeds_Hz[] = { 562500, 1125000, 2250000, 4500000, 9000000 };
+		/// On the F1 the channel↔DMA map is fixed: CH4 → DMA1_CH4 is free, while SPI1_RX
+		/// uses DMA1_CH2 (also CH1) and SPI1_TX uses DMA1_CH3 (also CH2).
+		static constexpr Timer::Channel kTmsReload = Timer::Channel::k4;
+		static constexpr unsigned kTclkBitsPerPeriod = 10;
+		static constexpr unsigned kTclkPeriods = 4;
+		/// JTCLK = 4.5 MHz / 10 = 450 kHz
+		static constexpr uint32_t kTclkSpi_Hz = 4500000;
+	};
+
+	/* SBW wiring. The compare->DMA->GPIO latency limits the top speed (see
+	// SBW_SPEED_TIMING_MODEL.md in .claude/docs/drivers). The slowest grade stays above
+	// ~275 kHz because the flash timing generator needs 257-476 kHz. Integer prescalers
+	// round the frequencies. */
+	struct Sbw : JigaSbw
+	{
+		/// 1.3 MHz is for good/short cabling only
+		static constexpr uint32_t kSpeeds_Hz[] = { 300000, 600000, 900000, 1100000, 1300000 };
+		static constexpr Timer::Channel kDataTrig = Timer::Channel::k2;		///< → DMA1_CH3
+		static constexpr Timer::Channel kSampleTrig = Timer::Channel::k4;	///< → DMA1_CH4
+		static constexpr Timer::Channel kDirTrig = Timer::Channel::k3;		///< unused on a buffered board
 	};
 
 	/// The timer->DMA latency probe has no resources assigned on this board

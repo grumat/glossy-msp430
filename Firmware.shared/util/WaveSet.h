@@ -3,20 +3,19 @@
 #include <array>
 
 
-/// Number of bytes that hold kJtclkPeriods periods of kJtclkBitsPerPeriod SPI bits
-constexpr size_t kJtclkWaveSize = kJtclkBitsPerPeriod * kJtclkPeriods / 8;
-static_assert(kJtclkBitsPerPeriod * kJtclkPeriods % 8 == 0, "JTCLK wave must fill whole SPI bytes");
+/// Number of bytes that hold kTclkPeriods periods of kTclkBitsPerPeriod SPI bits
+constexpr size_t kJtclkWaveSize = Board::Jtag::kTclkBitsPerPeriod * Board::Jtag::kTclkPeriods / 8;
 
 /// SPI bit pattern that produces the JTCLK wave on MOSI. Each period is low first,
 /// then high; an odd number of bits makes the low half one bit longer.
 extern const std::array<uint8_t, kJtclkWaveSize> gJtmsWave;
 
 
-/// SPI device that streams gJtmsWave (JTCLK = SPI clock / kJtclkBitsPerPeriod)
+/// SPI device that streams gJtmsWave (JTCLK = SPI clock / kTclkBitsPerPeriod)
 using SpiJtmsWave = Spi::SpiTemplate<
-	kSpiForJtag
+	Board::Jtag::kSpi
 	, SysClk
-	, kJtclkSpiClock
+	, Board::Jtag::kTclkSpi_Hz
 	, Spi::Role::kMaster
 	, Spi::ClkPol::kMode3
 	, Spi::Bits::k8

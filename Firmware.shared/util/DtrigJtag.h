@@ -418,7 +418,7 @@ public:
 		// while SPI keeps clocking fast, splitting TMS and JTCK onto two
 		// timebases and derailing the frame. ApplySpeed re-pins both (TIM PSC
 		// latched via UG + SPI CR1[BR]) since this template is bound to
-		// JTCK_Speed_1.
+		// the slowest grade.
 		ApplySpeed();
 		Start(tdi_bytes, nullptr, cnt_offset);
 		Wait();
