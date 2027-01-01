@@ -188,6 +188,8 @@ shift's render overlaps with the previous frame's DMA. Implicit conversion to
 | `Firmware.shared/ui/gdb.h` | GDB RSP protocol implementation |
 | `Firmware.shared/util/` | ChipProfile, Breakpoints, WaveJtag, WaveSet |
 | `Firmware.shared/drivers/ChipInfoDB.h` | 370 KB pre-generated chip database (do not edit by hand) |
+| `Firmware.shared/config/BoardConfig.h` | Types for the board settings (`Features`, `Startup`) and their checks |
+| `Firmware.shared/config/JigaBoard.h` | Wiring of the BluePill-G431 jiga board (pins, buffers, bus states, target supply), shared by the two BluePill targets |
 | `target.bluepill/platform.h` | Platform config for STM32F103 BluePill |
 | `target.bluepill.g431kb/platform.h` | Platform config for STM32G431 (LQFP48, BluePill-G431 board) |
 | `target.nucleo-l432kc/platform.h` | **OBSOLETE** — STM32L432 (LQFP32), removed from the solution; pin count too low |

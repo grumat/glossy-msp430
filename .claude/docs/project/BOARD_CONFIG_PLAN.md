@@ -1,6 +1,6 @@
 # Board Configuration in C++ — Plan
 
-Status: phases 0 to 3 are implemented; phases 4 to 6 are open. Not yet run on hardware, and not
+Status: phases 0 to 4 are implemented; phases 5 and 6 are open. Not yet run on hardware, and not
 yet built with VisualGDB. The patterns below were prototyped against the
 real bmt headers with the project toolchain (GCC 15.2.1, `gnu++20`) on all three boards.
 
@@ -46,7 +46,7 @@ Pins stay **types**, as bmt needs them. Only plain values (speeds, voltages, fla
 ### What a target looks like
 
 ```cpp
-struct Board : JigaBoard<SysClk>
+struct Board
 {
 	static constexpr Features kFeatures{
 		.startup = Startup::kGdb,
@@ -57,8 +57,8 @@ struct Board : JigaBoard<SysClk>
 		static constexpr uint32_t kSpeeds[] = { 562500, 1125000, 2250000, 4500000, 9000000 };
 		static constexpr Timer::Channel kTmsReload = Timer::Channel::k4;	// DMA1_CH4
 	};
-	struct Sense : JigaSense { static constexpr unsigned kAdcChannel = 8; };
-	using Drive = JigaDrive;
+	using Sense = JigaSense<8>;		// ADC1 channel of PB0
+	using Drive = JigaDrive<SysClk>;
 	using Sbw = JigaSbw;
 	using DmaProbe = NotFitted;
 };
@@ -172,8 +172,11 @@ through the `sync-build-files` skill.
 - Smallest complete subsystem, with no timing risk. **Stop here and judge the result** before
   touching the transports.
 
-### Phase 4: shared jiga header
-- Extract `JigaBoard.h` from the two BluePill targets. This is the largest reduction.
+### Phase 4: shared jiga header (done)
+- `JigaBoard.h` holds the wiring of both BluePill targets, including the SBW pins. Their
+  `platform.h` files are down to 144 (F103) and 134 (G431) lines. The release images are
+  byte-identical to the ones before this phase.
+- The timer channels picked for their DMA mapping stay in the targets, since the MCU decides them.
 - F1/G4 differences are parameters supplied by the target, not `#ifdef` in the shared header.
 
 ### Phase 5: JTAG and SBW wiring
@@ -199,7 +202,7 @@ through the `sync-build-files` skill.
 
 ## Target voltage on the jiga
 
-Both BluePill targets use `Board::Drive::kDefault_mV = 3300`. Phase 4 moves it to `JigaDrive`.
+Both BluePill targets use `kDefault_mV = 3300`, defined once in `JigaDrive`.
 
 - The schematic ties `GEN_VT` to +3V3 through R1 (47k). `GEN_VT` then feeds the op-amp follower
   (U2) through R2 (47k) and C2 (10 uF). With no MCU pin driving the net, the target supply

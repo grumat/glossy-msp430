@@ -55,6 +55,7 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)drivers\TargetPower.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)drivers\TapPlayer.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)config\BoardConfig.h" />
+    <ClInclude Include="$(MSBuildThisFileDirectory)config\JigaBoard.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)platform-defs.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)res\EmbeddedResources.h" />
     <ClInclude Include="$(MSBuildThisFileDirectory)stdproj.h" />

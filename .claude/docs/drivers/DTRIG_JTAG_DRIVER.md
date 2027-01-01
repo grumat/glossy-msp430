@@ -380,7 +380,8 @@ TCK rise-to-rise window; ~50% is the safe target.
 | `Firmware.shared/drivers/JtagDev.dtrig.cpp` | `JtagDev` virtual method implementations, per-grade `cnt_offset` table |
 | `Firmware.shared/util/WaveSet.h` | `SpiJtmsWave`/`gJtmsWave` — the SPI-waveform flash-TCLK generator (`OPT_JTCLK_IMPL_SPI`) |
 | `target.stlinv2/platform.h` | STLinkV2 pin aliases, `kWaveJtagTms*` constants (CH2N/PB14) |
-| `target.bluepill/platform.h` | BluePill pin aliases, `kWaveJtagTms*` constants (CH2/PA9) |
+| `Firmware.shared/config/JigaBoard.h` | BluePill (F103 and G431) pin aliases, `kWaveJtagTms*` constants (CH2/PA9) |
+| `target.bluepill*/platform.h` | `kWaveJtagTmsRld1`, speed grades, clocks |
 | `Firmware.shared/platform-defs.h` | `OPT_JTAG_IMPL_DTRIG`, `OPT_JTCLK_IMPL_SPI`/`OPT_JTCLK_IMPL_TIM_DMA` |
 | `Firmware.shared/stdproj.h` | `OPT_INCLUDE_JTAG_DTRIG_` guard |
 | `Firmware.shared/util/JtagFrame.h` | `Scan` and `NumBits` enum classes |

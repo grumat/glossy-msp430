@@ -226,6 +226,9 @@
     <ClInclude Include="$(MSBuildThisFileDirectory)config\BoardConfig.h">
       <Filter>Header files\Platform</Filter>
     </ClInclude>
+    <ClInclude Include="$(MSBuildThisFileDirectory)config\JigaBoard.h">
+      <Filter>Header files\Platform</Filter>
+    </ClInclude>
     <ClInclude Include="$(MSBuildThisFileDirectory)platform-defs.h">
       <Filter>Header files\Platform</Filter>
     </ClInclude>
