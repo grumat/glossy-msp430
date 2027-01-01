@@ -458,7 +458,7 @@ struct Board
 		/// `power auto`: level driven when there is no usable reference
 		static constexpr uint32_t kFallback_mV = 3300;
 		/// Level driven on connect when the target has no supply
-		static constexpr uint32_t kDefault_mV = 3000;
+		static constexpr uint32_t kDefault_mV = 3300;
 
 		/// Output pin, routed to the timer
 		using Pin = PWM_VT;
